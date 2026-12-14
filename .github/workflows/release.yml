@@ -129,7 +129,7 @@ jobs:
 
             The `.sha256` file alongside is the digest of the exact VSIX attached here.
 
-            Documentation: [README](https://github.com/nao7sep/repofocus/blob/main/README.md) · [日本語 README](https://github.com/nao7sep/repofocus/blob/main/README.ja.md)
+            Documentation: [README](https://github.com/nao7sep/repofocus/blob/${{ github.ref_name }}/README.md) ([日本語](https://github.com/nao7sep/repofocus/blob/${{ github.ref_name }}/README.ja.md))
           files: |
             ${{ steps.package.outputs.file }}
             ${{ steps.package.outputs.digest }}

@@ -29,7 +29,7 @@ RepoFocus は、VS Code 組み込みの Git 拡張機能がリポジトリの変
 - マージ競合、ステージ済みの変更、未ステージの変更、または追跡されていないファイルがある（コミット 0 件の初期化したばかりのリポジトリ内を含む）。
 - 保存済みのスタッシュ（`refs/stash`）がある、またはリベースが進行中である。
 - VS Code が受信（incoming）または送信（outgoing）コミットを報告している。
-- 上流追跡ブランチが未設定のままコミットが存在する名前付きブランチである（リモート未設定のローカル専属リポジトリを含む）。
+- 上流追跡ブランチが未設定のままコミットが存在する名前付きブランチである（リモート未設定のローカル専用リポジトリを含む）。
 - detached `HEAD` 状態である（チェックアウトしたタグを含む）。
 - `repofocus.alwaysShow` に一致する、または RepoFocus が状態を評価できない。
 
@@ -74,7 +74,7 @@ RepoFocus を無効化・アンインストールした場合や、非互換・�
 1. **RepoFocus が有効で動作可能な場合：** **RepoFocus: フィルタリングの切り替え**（またはソース管理タイトルバーのフィルターアイコン）でフィルタリングをオフにします。
 2. **初回検出の待機中になっている場合：** **ソース管理** ビューを開いて **RepoFocus: 最新の情報に更新** を実行します。
 3. **一時停止やエラーが報告された場合：** 通知の **出力を表示**（または出力パネルの **RepoFocus**）を確認し、ウィンドウを再読み込みして再試行するか、**RepoFocus: フィルタリングの切り替え** をオフにして全表示リセットを再試行します。
-4. **無効化・アンインストール済み、または停止したまま非表示が残っている場合：** ソース管理を開き、**リポジトリ** ビュー（隠れている場合は **ビューとその他のアクション（`…`） → リポジトリ**）から対象リポジトリを選び直すか、VS Code の設定で `scm.repositories.selectionMode` を一時的に `"single"` から `"multiple"` へ切り替えて一括再表示します。
+4. **無効化・アンインストール済み、または停止したまま非表示が残っている場合：** ソース管理を開き、**リポジトリ** ビュー（隠れている場合は **ビューとその他のアクション（`…`） → リポジトリ**）から対象リポジトリを選び直すか、VS Code の設定で `scm.repositories.selectionMode` をいったん `"single"` に切り替えてから `"multiple"` に戻すと、すべてのリポジトリを一括で再表示できます。
 
 ## 保存データ・アクセス範囲・プライバシー
 
@@ -110,7 +110,7 @@ npm run build
 
 ## リンク
 
-- **リポジトリ:** [nao7sep/repofocus](https://github.com/nao7sep/repofocus)
-- **開発者:** Yoshinao Inoguchi
-- **メール:** [yoshinao@inoguchi.com](mailto:yoshinao@inoguchi.com)
-- **X:** [@nao7sep](https://x.com/nao7sep)
+- **リポジトリ：** [nao7sep/repofocus](https://github.com/nao7sep/repofocus)
+- **開発者：** Yoshinao Inoguchi
+- **メール：** [yoshinao@inoguchi.com](mailto:yoshinao@inoguchi.com)
+- **X：** [@nao7sep](https://x.com/nao7sep)
