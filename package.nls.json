@@ -1,0 +1,7 @@
+{
+  "description": "Show only the Git repositories that need attention in VS Code's Source Control view.",
+  "command.toggle.title": "Toggle Filtering",
+  "command.refresh.title": "Refresh",
+  "command.copyDiagnostics.title": "Copy Diagnostics",
+  "config.alwaysShow.description": "Git repository glob patterns that remain visible even when clean. A pattern matches a repository's path (workspace-relative where it has one) or its directory name, so a bare name such as 'my-repo' works in any workspace shape."
+}

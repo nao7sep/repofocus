@@ -1,0 +1,20 @@
+{
+  "RepoFocus couldn't finish updating repository visibility. See RepoFocus output for details. Reload the window to retry.": "RepoFocus 无法完成存储库可见性的更新。请查看 RepoFocus 输出了解详情，并重新加载窗口以重试。",
+  "RepoFocus supports windows whose Source Control providers are all Git repositories.": "RepoFocus 仅支持所有源代码管理提供程序均为 Git 存储库的窗口。",
+  "RepoFocus supports windows whose Source Control providers are all Git repositories. Filtering is paused while another provider is present. Show hidden repositories in Source Control's Repositories view.": "RepoFocus 仅支持所有源代码管理提供程序均为 Git 存储库的窗口。当存在其他提供程序时，筛选将暂停。请在源代码管理的“存储库”视图中显示已隐藏的存储库。",
+  "RepoFocus is waiting for VS Code to create its internal repository-visibility commands. Keep Source Control open and run RepoFocus: Refresh.": "RepoFocus 正在等待 VS Code 创建内部的存储库可见性命令。请保持“源代码管理”打开，并运行“RepoFocus: 刷新”。",
+  "RepoFocus is waiting for VS Code to finish its initial Git repository scan.": "RepoFocus 正在等待 VS Code 完成初始 Git 存储库扫描。",
+  "RepoFocus isn't filtering because scm.repositories.selectionMode is \"single\", which shows one repository at a time. Set it to \"multiple\" or remove it to let RepoFocus filter.": "由于 scm.repositories.selectionMode 为 \"single\"（一次仅显示一个存储库），RepoFocus 未进行筛选。请将其设为 \"multiple\" 或移除该设置以允许 RepoFocus 筛选。",
+  "Couldn't copy the diagnostics to the clipboard.": "无法将诊断信息复制到剪贴板。",
+  "Couldn't open the documentation.": "无法打开文档。",
+  "RepoFocus couldn't apply the filtering change. See RepoFocus output for details.": "RepoFocus 无法应用筛选更改。请查看 RepoFocus 输出了解详情。",
+  "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "筛选已开启，但 VS Code 无法保存该选择。重新加载窗口后可能不会保留。",
+  "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "筛选已关闭，但 VS Code 无法保存该选择。重新加载窗口后可能不会保留。",
+  "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "由于 alwaysShow 设置不是文本模式列表，RepoFocus 已忽略该设置。",
+  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "RepoFocus 无法检查你的 alwaysShow 模式，当前已显示所有存储库。请运行“刷新”以重试。",
+  "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "RepoFocus 无法编译 alwaysShow 模式“{0}”，已忽略该模式。",
+  "RepoFocus diagnostics copied to the clipboard.": "已将 RepoFocus 诊断信息复制到剪贴板。",
+  "Copy Diagnostics": "复制诊断信息",
+  "Open Documentation": "打开文档",
+  "Show Output": "显示输出"
+}

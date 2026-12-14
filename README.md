@@ -1,12 +1,14 @@
 # RepoFocus
 
+[日本語](README.ja.md)
+
 Show only the Git repositories that need attention in VS Code's Source Control view. Clean repositories stay hidden while remaining open in VS Code's built-in Git extension.
 
 ![VS Code's Source Control view with filtering off showing eight Git repositories alongside the same view with RepoFocus on showing only the three repositories with pending work: ferry-timetable (unstaged edit), harbor-api (unpushed commit), and pier-map (saved stash).](images/source-control.png)
 
 *Left: all eight repositories with filtering off. Right: RepoFocus on—only `ferry-timetable` (unstaged edit), `harbor-api` (outgoing commit), and `pier-map` (saved stash) stay visible.*
 
-It requires **desktop VS Code 1.131.0 or newer**, Git available to the built-in Git extension, and a trusted workspace. VS Code for the Web, virtual workspaces, and untrusted workspaces are unsupported. Filtering pauses automatically when another Source Control provider is open in the same window or when `scm.repositories.selectionMode` is `"single"`. Commands, settings descriptions, and notices are in English.
+It requires **desktop VS Code 1.131.0 or newer**, Git available to the built-in Git extension, and a trusted workspace. VS Code for the Web, virtual workspaces, and untrusted workspaces are unsupported. Filtering pauses automatically when another Source Control provider is open in the same window or when `scm.repositories.selectionMode` is `"single"`. Commands, settings descriptions, and notices are available in English, German, Spanish, French, Italian, Portuguese, Russian, Japanese, Korean, and Simplified Chinese.
 
 RepoFocus uses VS Code's internal repository-visibility commands, so a VS Code update can affect filtering. If filtering stops or repositories stay hidden, see [Visibility and recovery](#visibility-and-recovery).
 

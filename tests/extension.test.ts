@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +8,11 @@ import type { ExtensionContext } from 'vscode';
 import type { RepoFocusExtensionApi } from '../src/extension';
 import { AlwaysShowMatcher } from '../src/alwaysShowMatcher';
 import {
+  defaultTranslate,
   describeInvalidAlwaysShow,
+  describeOtherScmProvidersWarning,
   describeUncompilablePatterns,
   describeUnsavedFiltering,
-  otherScmProvidersWarningMessage,
 } from '../src/userMessages';
 import { selectionModeCommands, visibilityCommandPrefix } from '../src/visibilityCommandResolver';
 
@@ -44,8 +46,10 @@ const host = vi.hoisted(() => ({
   listeners: new Set<(event: { affectsConfiguration(key: string): boolean }) => unknown>(),
   handlers: new Map<string, () => Promise<void>>(),
   warnings: [] as string[],
+  infos: [] as string[],
   errors: [] as string[],
   logs: [] as string[],
+  l10nBundle: {} as Record<string, string>,
   saveStoredValue: async (_value: unknown): Promise<void> => {},
 }));
 
@@ -61,6 +65,10 @@ vi.mock('vscode', () => ({
   ExtensionMode: { Development: 2 },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
   version: 'fixture',
+  l10n: {
+    t: (message: string, ...args: (string | number | boolean)[]) =>
+      defaultTranslate(host.l10nBundle[message] ?? message, ...args),
+  },
   extensions: { getExtension: () => ({ isActive: true, exports: { getAPI: () => host.api } }) },
   window: {
     createOutputChannel: () => ({ appendLine(line: string) { host.logs.push(line); }, show() { host.outputShown += 1; }, dispose() {} }),
@@ -69,7 +77,7 @@ vi.mock('vscode', () => ({
       host.errorActions.push(actions);
       return host.errorSelection;
     },
-    showInformationMessage: async () => undefined,
+    showInformationMessage: async (message: string) => { host.infos.push(message); return undefined; },
     showWarningMessage: async (message: string) => { host.warnings.push(message); },
   },
   commands: {
@@ -153,8 +161,10 @@ afterEach(() => {
     host.clipboardText = '';
     vi.restoreAllMocks();
     host.warnings = [];
+    host.infos = [];
     host.errors = [];
     host.logs = [];
+    host.l10nBundle = {};
     host.saveStoredValue = async () => {};
     host.alwaysShow = undefined;
     host.userMode = undefined;
@@ -636,6 +646,23 @@ it('copies diagnostics when Copy Diagnostics is chosen from a compatibility erro
   expect(JSON.parse(host.clipboardText)).toMatchObject({ nativeMappingState: 'incompatible' });
 });
 
+it('uses vscode.l10n translations for compatibility notices, actions, and confirmation messages', async () => {
+  vi.useFakeTimers();
+  host.l10nBundle = JSON.parse(
+    readFileSync(new URL('../l10n/bundle.l10n.ja.json', import.meta.url), 'utf8'),
+  ) as Record<string, string>;
+  await activateFixture();
+  host.errorSelection = '診断情報をコピー';
+  host.execute = async command => { if (command !== 'setContext') throw new Error('native unavailable'); };
+  await vi.advanceTimersByTimeAsync(1_000);
+  await runtime!.waitForSettled();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(host.errors[0]).toContain('表示状態の更新を完了できませんでした');
+  expect(host.errorActions[0]).toEqual(['診断情報をコピー', 'ドキュメントを開く', '出力を表示']);
+  expect(JSON.parse(host.clipboardText)).toMatchObject({ nativeMappingState: 'incompatible' });
+  expect(host.infos).toEqual(['RepoFocus の診断情報をクリップボードにコピーしました。']);
+});
+
 it('warns once when another SCM provider is present and resumes on Refresh after it leaves', async () => {
   vi.useFakeTimers();
   const { commands, repositories } = await activateFixture();
@@ -643,14 +670,14 @@ it('warns once when another SCM provider is present and resumes on Refresh after
   await vi.advanceTimersByTimeAsync(6_000);
   await runtime!.waitForSettled();
 
-  expect(host.warnings).toEqual([otherScmProvidersWarningMessage]);
+  expect(host.warnings).toEqual([describeOtherScmProvidersWarning()]);
   expect(commands).toEqual([]);
   expect(repositories.some(repository => runtime!.isHiddenByRepoFocus(repository))).toBe(false);
 
   const firstRefresh = host.handlers.get('repofocus.refresh')!();
   await vi.advanceTimersByTimeAsync(5_000);
   await firstRefresh;
-  expect(host.warnings).toEqual([otherScmProvidersWarningMessage]);
+  expect(host.warnings).toEqual([describeOtherScmProvidersWarning()]);
 
   host.commands = host.commands.slice(0, -1);
   await host.handlers.get('repofocus.refresh')!();

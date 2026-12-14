@@ -1,13 +1,19 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Logger } from '../src/logger';
 import {
+  compatibilityFailureActions,
+  defaultTranslate,
+  describeAlwaysShowFailure,
+  describeDiagnosticsCopied,
   describeFailure,
   describeInvalidAlwaysShow,
   describeMappingState,
+  describeOtherScmProvidersWarning,
   describeUncompilablePatterns,
   describeUnsavedFiltering,
-  otherScmProvidersWarningMessage,
   type FailedOperation,
+  type Translate,
 } from '../src/userMessages';
 
 const sentinel = 'SENTINEL-7f3a';
@@ -132,9 +138,48 @@ it('explains why other SCM providers pause filtering', () => {
   expect(describeMappingState('other-scm-providers')).toBe(
     'RepoFocus supports windows whose Source Control providers are all Git repositories.',
   );
-  expect(otherScmProvidersWarningMessage).toBe(
+  expect(describeOtherScmProvidersWarning()).toBe(
     'RepoFocus supports windows whose Source Control providers are all Git repositories. '
     + 'Filtering is paused while another provider is present. '
     + 'Show hidden repositories in Source Control\'s Repositories view.',
   );
+});
+
+describe('Japanese message translations', () => {
+  const jaBundle = JSON.parse(
+    readFileSync(new URL('../l10n/bundle.l10n.ja.json', import.meta.url), 'utf8'),
+  ) as Record<string, string>;
+  const jaTranslate: Translate = (message, ...args) =>
+    defaultTranslate(jaBundle[message] ?? message, ...args);
+
+  it('translates every operation notice, mapping state, and compatibility action into Japanese', () => {
+    expect(describeFailure('compatibility', hostileError(), jaTranslate)).toContain('表示状態の更新を完了できませんでした');
+    expect(describeFailure('copy-diagnostics', hostileError(), jaTranslate)).toContain('クリップボードにコピーできませんでした');
+    expect(describeFailure('open-documentation', hostileError(), jaTranslate)).toContain('ドキュメントを開けませんでした');
+    expect(describeFailure('toggle', hostileError(), jaTranslate)).toContain('フィルタリングの変更を適用できませんでした');
+    expect(describeUnsavedFiltering(true, hostileError(), jaTranslate)).toContain('フィルタリングをオンにしました');
+    expect(describeUnsavedFiltering(false, hostileError(), jaTranslate)).toContain('フィルタリングをオフにしました');
+    expect(describeInvalidAlwaysShow(jaTranslate)).toContain('文字列パターンのリストではない');
+    expect(describeAlwaysShowFailure(jaTranslate)).toContain('alwaysShow パターンを評価できなかった');
+    expect(describeOtherScmProvidersWarning(jaTranslate)).toContain('ほかのプロバイダーが開いている間');
+    expect(describeDiagnosticsCopied(jaTranslate)).toContain('診断情報をクリップボードにコピーしました');
+    expect(describeMappingState('selection-mode-single', jaTranslate)).toContain('"single"');
+    expect(describeMappingState('awaiting-native-commands', jaTranslate)).toContain('最新の情報に更新');
+    expect(describeMappingState('loading-repositories', jaTranslate)).toContain('初回の Git リポジトリスキャン');
+    expect(compatibilityFailureActions(jaTranslate)).toEqual({
+      copyDiagnostics: '診断情報をコピー',
+      openDocumentation: 'ドキュメントを開く',
+      showOutput: '出力を表示',
+    });
+  });
+
+  it('interpolates and masks credentials in localized pattern compilation notices', () => {
+    const notice = describeUncompilablePatterns(
+      [{ pattern: 'https://planted-secret@example.invalid/repo', message: 'token=planted-secret' }],
+      jaTranslate,
+    );
+    expect(notice).toContain('alwaysShow パターン「https://[REDACTED]@example.invalid/repo」をコンパイルできなかった');
+    expect(notice).toContain('"token=[REDACTED]"');
+    expect(notice).not.toContain('planted-secret');
+  });
 });

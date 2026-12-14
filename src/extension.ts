@@ -20,13 +20,16 @@ import {
 import { toActionabilityInput } from './repositoryStateAdapter';
 import { hasStashes } from './stashReader';
 import {
-  alwaysShowFailureMessage,
+  compatibilityFailureActions,
+  describeAlwaysShowFailure,
+  describeDiagnosticsCopied,
   describeFailure,
   describeInvalidAlwaysShow,
   describeMappingState,
+  describeOtherScmProvidersWarning,
   describeUncompilablePatterns,
   describeUnsavedFiltering,
-  otherScmProvidersWarningMessage,
+  type Translate,
 } from './userMessages';
 import { VisibilityMappingCoordinator } from './visibilityMappingCoordinator';
 import { VisibilityReconciler } from './visibilityReconciler';
@@ -83,21 +86,22 @@ async function start(
   const manifest = context.extension.packageJSON as { version?: unknown; homepage?: unknown };
   const extensionVersion = typeof manifest.version === 'string' ? manifest.version : 'unknown';
   const documentationUrl = typeof manifest.homepage === 'string' ? manifest.homepage : undefined;
+  const translate: Translate = (message, ...args) => vscode.l10n.t(message, ...args);
 
-  let alwaysShow = readAlwaysShowConfiguration(logger);
+  let alwaysShow = readAlwaysShowConfiguration(logger, translate);
   const loggedMatcherFailures = new WeakSet<Error>();
   const alwaysShowMatcher = new AlwaysShowMatcher({
     createWorker: () => new Worker(context.asAbsolutePath('dist/alwaysShowWorker.js')),
     onConfigurationFailure: error => {
       logger.warn('always_show.prepare_failed', 'Preparing alwaysShow patterns failed.', { alwaysShowPatterns: alwaysShow.patternCount }, error);
       loggedMatcherFailures.add(error);
-      void vscode.window.showWarningMessage(alwaysShowFailureMessage);
+      void vscode.window.showWarningMessage(describeAlwaysShowFailure(translate));
     },
     onUncompilablePatterns: patterns => {
       logger.warn('always_show.compile_ignored', 'Some alwaysShow patterns could not be compiled; they are ignored.', {
         patterns: patterns.map(({ pattern, message, diagnostic }) => ({ pattern, error: diagnostic ?? message })),
       });
-      void vscode.window.showWarningMessage(describeUncompilablePatterns(patterns));
+      void vscode.window.showWarningMessage(describeUncompilablePatterns(patterns, translate));
     },
   });
   alwaysShowMatcher.configure(alwaysShow);
@@ -122,24 +126,25 @@ async function start(
       void vscode.commands.executeCommand('setContext', 'repofocus.compatible', false);
       if (compatibilityFailureReported) return;
       compatibilityFailureReported = true;
+      const actions = compatibilityFailureActions(translate);
       void vscode.window.showErrorMessage(
-        describeFailure('compatibility', error),
-        'Copy Diagnostics',
-        ...(documentationUrl ? ['Open Documentation'] : []),
-        'Show Output',
+        describeFailure('compatibility', error, translate),
+        actions.copyDiagnostics,
+        ...(documentationUrl ? [actions.openDocumentation] : []),
+        actions.showOutput,
       ).then(async selection => {
-        if (selection === 'Copy Diagnostics') {
+        if (selection === actions.copyDiagnostics) {
           void vscode.commands.executeCommand('repofocus.copyDiagnostics');
-        } else if (selection === 'Open Documentation' && documentationUrl) {
+        } else if (selection === actions.openDocumentation && documentationUrl) {
           try {
             if (!await vscode.env.openExternal(vscode.Uri.parse(documentationUrl))) {
               throw new Error('VS Code could not open the documentation URL.');
             }
           } catch (openError) {
             logger.error('documentation.open_failed', 'Opening the documentation failed.', openError);
-            void vscode.window.showErrorMessage(describeFailure('open-documentation', openError));
+            void vscode.window.showErrorMessage(describeFailure('open-documentation', openError, translate));
           }
-        } else if (selection === 'Show Output') {
+        } else if (selection === actions.showOutput) {
           output.show(true);
         }
       });
@@ -317,7 +322,7 @@ async function start(
     onUnavailable: reason => {
       logger.info('visibility.unavailable', 'Visibility filtering is not active.', { reason });
       if (reason === 'other-scm-providers') {
-        void vscode.window.showWarningMessage(otherScmProvidersWarningMessage);
+        void vscode.window.showWarningMessage(describeOtherScmProvidersWarning(translate));
       }
     },
     onInitialized: event => {
@@ -425,11 +430,11 @@ async function start(
       await vscode.env.clipboard.writeText(diagnostics);
     } catch (error) {
       logger.error('diagnostics.copy_failed', 'Copy diagnostics failed.', error);
-      void vscode.window.showErrorMessage(describeFailure('copy-diagnostics', error));
+      void vscode.window.showErrorMessage(describeFailure('copy-diagnostics', error, translate));
       return;
     }
     logger.info('diagnostics.copied', 'Copy diagnostics completed.', { characterCount: diagnostics.length });
-    void vscode.window.showInformationMessage('RepoFocus diagnostics copied to the clipboard.');
+    void vscode.window.showInformationMessage(describeDiagnosticsCopied(translate));
   };
 
   const waitForSettled = async (): Promise<void> => {
@@ -457,19 +462,19 @@ async function start(
         }
         // A later request owns the result even if it returns to the same value.
         if (revision !== toggleRevision) return;
-        if (saveError !== undefined) void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError));
+        if (saveError !== undefined) void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError, translate));
         if (!enabled) return;
-        const explanation = describeMappingState(visibility.mappingState);
+        const explanation = describeMappingState(visibility.mappingState, translate);
         if (explanation) void vscode.window.showInformationMessage(explanation);
       } catch (error) {
         logger.error('filtering.failed', 'Filtering change failed.', error);
         if (revision !== toggleRevision) return;
-        void vscode.window.showErrorMessage(describeFailure('toggle', error));
+        void vscode.window.showErrorMessage(describeFailure('toggle', error, translate));
       }
     }),
     vscode.commands.registerCommand('repofocus.refresh', async () => {
       logger.info('refresh.requested', 'Manual visibility refresh requested.');
-      alwaysShow = readAlwaysShowConfiguration(logger);
+      alwaysShow = readAlwaysShowConfiguration(logger, translate);
       alwaysShowMatcher.configure(alwaysShow);
       evaluateAll();
       visibility.refresh();
@@ -479,7 +484,7 @@ async function start(
     vscode.workspace.onDidChangeWorkspaceFolders(() => reclassifyAll()),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('repofocus.alwaysShow')) return;
-      alwaysShow = readAlwaysShowConfiguration(logger);
+      alwaysShow = readAlwaysShowConfiguration(logger, translate);
       alwaysShowMatcher.configure(alwaysShow);
       reclassifyAll();
       logger.info('always_show.changed', 'Always-show patterns changed.', {
@@ -508,7 +513,7 @@ async function start(
   };
 }
 
-function readAlwaysShowConfiguration(logger: Logger) {
+function readAlwaysShowConfiguration(logger: Logger, translate: Translate) {
   const value = vscode.workspace.getConfiguration('repofocus').get<unknown>('alwaysShow', []);
   const configuration = validateAlwaysShowPatterns(value);
   if (!configuration.valid) {
@@ -517,7 +522,7 @@ function readAlwaysShowConfiguration(logger: Logger) {
     });
     // The setting is edited in VS Code's own settings, which RepoFocus cannot
     // annotate, so the notice is the user's only sign it is being ignored.
-    void vscode.window.showWarningMessage(describeInvalidAlwaysShow());
+    void vscode.window.showWarningMessage(describeInvalidAlwaysShow(translate));
   }
   return configuration;
 }

@@ -1,0 +1,7 @@
+{
+  "description": "Zeigt in der Ansicht „Quellcodeverwaltung“ von VS Code nur Git-Repositorys an, die Aufmerksamkeit erfordern.",
+  "command.toggle.title": "Filterung umschalten",
+  "command.refresh.title": "Aktualisieren",
+  "command.copyDiagnostics.title": "Diagnosedaten kopieren",
+  "config.alwaysShow.description": "Glob-Muster für Git-Repositorys, die auch ohne ausstehende Änderungen sichtbar bleiben. Ein Muster wird mit dem Pfad des Repositorys (innerhalb eines Arbeitsbereichs relativ zum Arbeitsbereich) oder seinem Verzeichnisnamen abgeglichen, sodass ein einfacher Name wie 'my-repo' in jeder Arbeitsbereichsstruktur funktioniert."
+}

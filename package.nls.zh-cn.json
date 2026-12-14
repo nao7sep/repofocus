@@ -1,0 +1,7 @@
+{
+  "description": "在 VS Code 的“源代码管理”视图中仅显示需要关注的 Git 存储库。",
+  "command.toggle.title": "切换筛选",
+  "command.refresh.title": "刷新",
+  "command.copyDiagnostics.title": "复制诊断信息",
+  "config.alwaysShow.description": "即使没有更改也保持显示的 Git 存储库 glob 模式。模式会匹配存储库的路径（位于工作区内时为工作区相对路径）或其目录名，因此像 'my-repo' 这样的单纯名称在任何工作区结构下都能生效。"
+}

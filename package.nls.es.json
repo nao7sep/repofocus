@@ -1,0 +1,7 @@
+{
+  "description": "Muestra solo los repositorios de Git que requieren atención en la vista Control de código fuente de VS Code.",
+  "command.toggle.title": "Alternar filtrado",
+  "command.refresh.title": "Actualizar",
+  "command.copyDiagnostics.title": "Copiar diagnóstico",
+  "config.alwaysShow.description": "Patrones glob de repositorios de Git que permanecen visibles incluso cuando están limpios. Cada patrón coincide con la ruta del repositorio (relativa al área de trabajo cuando corresponde) o con el nombre de su directorio, de modo que un nombre simple como 'my-repo' funciona en cualquier configuración de área de trabajo."
+}

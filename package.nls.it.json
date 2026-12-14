@@ -1,0 +1,7 @@
+{
+  "description": "Mostra nella vista Controllo del codice sorgente di VS Code solo i repository Git che richiedono attenzione.",
+  "command.toggle.title": "Attiva/disattiva filtro",
+  "command.refresh.title": "Aggiorna",
+  "command.copyDiagnostics.title": "Copia diagnostica",
+  "config.alwaysShow.description": "Pattern glob di repository Git che restano visibili anche quando sono puliti. Ogni pattern corrisponde al percorso del repository (relativo all'area di lavoro quando presente) o al nome della relativa directory, quindi un semplice nome come 'my-repo' funziona in qualsiasi configurazione dell'area di lavoro."
+}

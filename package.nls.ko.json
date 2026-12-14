@@ -1,0 +1,7 @@
+{
+  "description": "VS Code의 소스 제어 보기에서 확인이 필요한 Git 리포지토리만 표시합니다.",
+  "command.toggle.title": "필터링 전환",
+  "command.refresh.title": "새로 고침",
+  "command.copyDiagnostics.title": "진단 정보 복사",
+  "config.alwaysShow.description": "변경 사항이 없는 상태에서도 계속 표시할 Git 리포지토리의 glob 패턴입니다. 패턴은 리포지토리 경로(작업 영역 안에 있는 경우 작업 영역 기준 상대 경로) 또는 디렉터리 이름과 일치하므로 'my-repo' 같은 이름만 지정해도 모든 작업 영역 구성에서 동작합니다."
+}

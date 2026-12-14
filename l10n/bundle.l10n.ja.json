@@ -1,0 +1,20 @@
+{
+  "RepoFocus couldn't finish updating repository visibility. See RepoFocus output for details. Reload the window to retry.": "RepoFocus はリポジトリの表示状態の更新を完了できませんでした。詳細は RepoFocus の出力を確認し、ウィンドウを再読み込みしてやり直してください。",
+  "RepoFocus supports windows whose Source Control providers are all Git repositories.": "RepoFocus は、すべてのソース管理プロバイダーが Git リポジトリであるウィンドウに対応しています。",
+  "RepoFocus supports windows whose Source Control providers are all Git repositories. Filtering is paused while another provider is present. Show hidden repositories in Source Control's Repositories view.": "RepoFocus は、すべてのソース管理プロバイダーが Git リポジトリであるウィンドウに対応しています。ほかのプロバイダーが開いている間、フィルタリングは一時停止されます。非表示のリポジトリはソース管理の「リポジトリ」ビューから再表示してください。",
+  "RepoFocus is waiting for VS Code to create its internal repository-visibility commands. Keep Source Control open and run RepoFocus: Refresh.": "RepoFocus は、VS Code が内部のリポジトリ表示切り替えコマンドを作成するのを待っています。ソース管理を開いたまま「RepoFocus: 最新の情報に更新」を実行してください。",
+  "RepoFocus is waiting for VS Code to finish its initial Git repository scan.": "RepoFocus は、VS Code による初回の Git リポジトリスキャンが完了するのを待っています。",
+  "RepoFocus isn't filtering because scm.repositories.selectionMode is \"single\", which shows one repository at a time. Set it to \"multiple\" or remove it to let RepoFocus filter.": "scm.repositories.selectionMode が \"single\"（1 つのリポジトリのみ表示）になっているため、RepoFocus はフィルタリングしていません。フィルタリングを有効にするには \"multiple\" に設定するか、設定を削除してください。",
+  "Couldn't copy the diagnostics to the clipboard.": "診断情報をクリップボードにコピーできませんでした。",
+  "Couldn't open the documentation.": "ドキュメントを開けませんでした。",
+  "RepoFocus couldn't apply the filtering change. See RepoFocus output for details.": "RepoFocus はフィルタリングの変更を適用できませんでした。詳細は RepoFocus の出力を確認してください。",
+  "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "フィルタリングをオンにしましたが、VS Code がその選択を保存できませんでした。ウィンドウを再読み込みすると元に戻る場合があります。",
+  "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "フィルタリングをオフにしましたが、VS Code がその選択を保存できませんでした。ウィンドウを再読み込みすると元に戻る場合があります。",
+  "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "alwaysShow の設定が文字列パターンのリストではないため、RepoFocus はこの設定を無視しています。",
+  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "alwaysShow パターンを評価できなかったため、すべてのリポジトリを表示しています。「最新の情報に更新」を実行してやり直してください。",
+  "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "alwaysShow パターン「{0}」をコンパイルできなかったため無視しています。",
+  "RepoFocus diagnostics copied to the clipboard.": "RepoFocus の診断情報をクリップボードにコピーしました。",
+  "Copy Diagnostics": "診断情報をコピー",
+  "Open Documentation": "ドキュメントを開く",
+  "Show Output": "出力を表示"
+}

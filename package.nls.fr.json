@@ -1,0 +1,7 @@
+{
+  "description": "Affiche uniquement les dépôts Git qui nécessitent votre attention dans la vue Contrôle de code source de VS Code.",
+  "command.toggle.title": "Activer/désactiver le filtrage",
+  "command.refresh.title": "Actualiser",
+  "command.copyDiagnostics.title": "Copier les diagnostics",
+  "config.alwaysShow.description": "Motifs glob de dépôts Git qui restent visibles même lorsqu'ils sont propres. Chaque motif correspond au chemin du dépôt (relatif à l'espace de travail s'il en fait partie) ou au nom de son répertoire, si bien qu'un nom simple tel que 'my-repo' fonctionne quelle que soit la structure de l'espace de travail."
+}

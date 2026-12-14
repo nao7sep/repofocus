@@ -1,8 +1,8 @@
 {
   "name": "repofocus",
   "displayName": "RepoFocus",
-  "description": "Show only the Git repositories that need attention in VS Code's Source Control view.",
-  "version": "1.0.0",
+  "description": "%description%",
+  "version": "1.1.0",
   "packageManager": "npm@12.2.2",
   "publisher": "nao7sep",
   "author": {
@@ -47,8 +47,12 @@
     "onCommand:workbench.view.scm"
   ],
   "main": "./dist/extension.js",
+  "l10n": "./l10n",
   "files": [
     "dist/*.js",
+    "l10n/*.json",
+    "package.nls.json",
+    "package.nls.*.json",
     "icon.png",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
@@ -69,19 +73,19 @@
     "commands": [
       {
         "command": "repofocus.toggle",
-        "title": "Toggle Filtering",
+        "title": "%command.toggle.title%",
         "category": "RepoFocus",
         "icon": "$(filter)"
       },
       {
         "command": "repofocus.refresh",
-        "title": "Refresh",
+        "title": "%command.refresh.title%",
         "category": "RepoFocus",
         "icon": "$(refresh)"
       },
       {
         "command": "repofocus.copyDiagnostics",
-        "title": "Copy Diagnostics",
+        "title": "%command.copyDiagnostics.title%",
         "category": "RepoFocus"
       }
     ],
@@ -109,7 +113,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Git repository glob patterns that remain visible even when clean. A pattern matches a repository's path (workspace-relative where it has one) or its directory name, so a bare name such as 'my-repo' works in any workspace shape."
+          "description": "%config.alwaysShow.description%"
         }
       }
     }

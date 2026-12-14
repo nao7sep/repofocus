@@ -1,0 +1,20 @@
+{
+  "RepoFocus couldn't finish updating repository visibility. See RepoFocus output for details. Reload the window to retry.": "RepoFocus n'a pas pu terminer la mise à jour de la visibilité des dépôts. Consultez la sortie de RepoFocus pour plus de détails. Rechargez la fenêtre pour réessayer.",
+  "RepoFocus supports windows whose Source Control providers are all Git repositories.": "RepoFocus prend en charge les fenêtres dont tous les fournisseurs de Contrôle de code source sont des dépôts Git.",
+  "RepoFocus supports windows whose Source Control providers are all Git repositories. Filtering is paused while another provider is present. Show hidden repositories in Source Control's Repositories view.": "RepoFocus prend en charge les fenêtres dont tous les fournisseurs de Contrôle de code source sont des dépôts Git. Le filtrage est suspendu tant qu'un autre fournisseur est présent. Affichez les dépôts masqués dans la vue Dépôts du Contrôle de code source.",
+  "RepoFocus is waiting for VS Code to create its internal repository-visibility commands. Keep Source Control open and run RepoFocus: Refresh.": "RepoFocus attend que VS Code crée ses commandes internes de visibilité des dépôts. Laissez le Contrôle de code source ouvert et exécutez «\u00a0RepoFocus: Actualiser\u00a0».",
+  "RepoFocus is waiting for VS Code to finish its initial Git repository scan.": "RepoFocus attend que VS Code termine l'analyse initiale des dépôts Git.",
+  "RepoFocus isn't filtering because scm.repositories.selectionMode is \"single\", which shows one repository at a time. Set it to \"multiple\" or remove it to let RepoFocus filter.": "RepoFocus ne filtre pas, car scm.repositories.selectionMode est défini sur \"single\", qui n'affiche qu'un seul dépôt à la fois. Définissez-le sur \"multiple\" ou supprimez ce paramètre pour laisser RepoFocus filtrer.",
+  "Couldn't copy the diagnostics to the clipboard.": "Impossible de copier les diagnostics dans le presse-papiers.",
+  "Couldn't open the documentation.": "Impossible d'ouvrir la documentation.",
+  "RepoFocus couldn't apply the filtering change. See RepoFocus output for details.": "RepoFocus n'a pas pu appliquer le changement de filtrage. Consultez la sortie de RepoFocus pour plus de détails.",
+  "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "Le filtrage est activé, mais VS Code n'a pas pu enregistrer ce choix. Il risque de ne pas être conservé après le rechargement de la fenêtre.",
+  "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "Le filtrage est désactivé, mais VS Code n'a pas pu enregistrer ce choix. Il risque de ne pas être conservé après le rechargement de la fenêtre.",
+  "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "RepoFocus ignore le paramètre alwaysShow, car il ne s'agit pas d'une liste de motifs textuels.",
+  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "RepoFocus n'a pas pu évaluer vos motifs alwaysShow. Tous les dépôts sont affichés. Exécutez «\u00a0Actualiser\u00a0» pour réessayer.",
+  "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "RepoFocus n'a pas pu compiler le motif alwaysShow «\u00a0{0}\u00a0». Il est ignoré.",
+  "RepoFocus diagnostics copied to the clipboard.": "Diagnostics RepoFocus copiés dans le presse-papiers.",
+  "Copy Diagnostics": "Copier les diagnostics",
+  "Open Documentation": "Ouvrir la documentation",
+  "Show Output": "Afficher la sortie"
+}
