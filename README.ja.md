@@ -110,7 +110,7 @@ npm run build
 
 ## リンク
 
-- **リポジトリ：** [nao7sep/repofocus](https://github.com/nao7sep/repofocus)
+- **GitHub：** [nao7sep/repofocus](https://github.com/nao7sep/repofocus)
 - **開発者：** Yoshinao Inoguchi
 - **メール：** [yoshinao@inoguchi.com](mailto:yoshinao@inoguchi.com)
 - **X：** [@nao7sep](https://x.com/nao7sep)

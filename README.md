@@ -110,7 +110,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release history and [THIRD_PARTY_NOTICES.md
 
 ## Links
 
-- **Repository:** [nao7sep/repofocus](https://github.com/nao7sep/repofocus)
+- **GitHub:** [nao7sep/repofocus](https://github.com/nao7sep/repofocus)
 - **Developer:** Yoshinao Inoguchi
 - **Email:** [yoshinao@inoguchi.com](mailto:yoshinao@inoguchi.com)
 - **X:** [@nao7sep](https://x.com/nao7sep)
