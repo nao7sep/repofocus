@@ -105,7 +105,7 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           file="repofocus-${version}.vsix"
-          npm exec vsce package -- --out "$file"
+          npm exec vsce package -- --githubBranch main --out "$file"
           shasum -a 256 "$file" > "${file}.sha256"
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "digest=${file}.sha256" >> "$GITHUB_OUTPUT"
