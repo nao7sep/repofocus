@@ -1,0 +1,46 @@
+name: Marketplace identity
+
+# Re-run if the publishing identity is recreated: Marketplace needs its Azure
+# DevOps profile id, which exists only after this first federated authentication.
+# The federated credential requires environment: marketplace.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # required to mint the OIDC token; nothing else is needed
+  contents: read
+
+jobs:
+  profile-id:
+    runs-on: ubuntu-latest
+    environment: marketplace
+    steps:
+      - name: Sign in to Azure as the publishing identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # The identity holds no subscription role — it only ever needs a token
+          # for Azure DevOps — so a subscription-less login is expected, not a fault.
+          allow-no-subscriptions: true
+
+      - name: Read this identity's Azure DevOps profile id
+        run: |
+          # 499b84ac-1321-427f-aa17-267ca6975798 is the fixed Azure DevOps resource id.
+          # Calling /profiles/me as this identity is what materialises its profile.
+          id="$(az rest \
+            -u https://app.vssps.visualstudio.com/_apis/profile/profiles/me \
+            --resource 499b84ac-1321-427f-aa17-267ca6975798 \
+            --query id -o tsv)"
+          echo "::notice title=Marketplace User ID::$id"
+          {
+            echo "## Marketplace publisher member id"
+            echo
+            echo '```'
+            echo "$id"
+            echo '```'
+            echo
+            echo "Paste into **Members → Add** on the Marketplace publisher named in package.json, role **Contributor**."
+            echo "This is the Azure DevOps profile id — client/tenant/resource ids are rejected there."
+          } >> "$GITHUB_STEP_SUMMARY"

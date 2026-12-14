@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install the npm version named by packageManager
+        shell: bash
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package version
+        run: npm run check:release-tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+
+      - name: Typecheck and unit tests
+        run: npm test
+
+      - name: Extension Host integration tests (minimum VS Code)
+        run: npm run test:integration
+
+      - name: Extension Host integration tests (latest stable)
+        env:
+          REPOFOCUS_INTEGRATION_VSCODE_VERSION: stable
+        run: npm run test:integration
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install the npm version named by packageManager
+        shell: bash
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package version
+        run: npm run check:release-tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+
+      - name: Test (typecheck, unit and Extension Host tests)
+        run: npm run test:full
+
+  release:
+    needs: [macos, windows]
+    permissions:
+      contents: write
+    runs-on: macos-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install the npm version named by packageManager
+        shell: bash
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package version
+        run: npm run check:release-tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+
+      # The architecture-neutral VSIX is built once after macOS and Windows pass.
+      # Its vscode:prepublish hook runs npm test && npm run build.
+      - name: Package VSIX
+        id: package
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          file="repofocus-${version}.vsix"
+          npm exec vsce package -- --out "$file"
+          shasum -a 256 "$file" > "${file}.sha256"
+          echo "file=$file" >> "$GITHUB_OUTPUT"
+          echo "digest=${file}.sha256" >> "$GITHUB_OUTPUT"
+          cat "${file}.sha256"
+
+      - name: Attach to draft release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          draft: true
+          prerelease: false
+          fail_on_unmatched_files: true
+          name: RepoFocus ${{ github.ref_name }}
+          body: |
+            **RepoFocus ${{ github.ref_name }}**
+
+            Show only the Git repositories that need attention in VS Code's Source Control view.
+
+            **Install from this release**: download the `.vsix`, then run
+            `code --install-extension ${{ steps.package.outputs.file }}` — or use
+            **Extensions → … → Install from VSIX…**.
+
+            The `.sha256` file alongside is the digest of the exact VSIX attached here.
+          files: |
+            ${{ steps.package.outputs.file }}
+            ${{ steps.package.outputs.digest }}

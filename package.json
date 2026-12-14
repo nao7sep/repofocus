@@ -1,0 +1,146 @@
+{
+  "name": "repofocus",
+  "displayName": "RepoFocus",
+  "description": "Show only the Git repositories that need attention in VS Code's Source Control view.",
+  "version": "1.0.0",
+  "packageManager": "npm@12.2.2",
+  "publisher": "nao7sep",
+  "author": {
+    "name": "Yoshinao Inoguchi",
+    "email": "yoshinao@inoguchi.com"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#151a3d",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nao7sep/repofocus.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nao7sep/repofocus/issues",
+    "email": "yoshinao@inoguchi.com"
+  },
+  "homepage": "https://github.com/nao7sep/repofocus#readme",
+  "qna": "https://github.com/nao7sep/repofocus/issues",
+  "engines": {
+    "vscode": "^1.131.0"
+  },
+  "categories": [
+    "SCM Providers"
+  ],
+  "keywords": [
+    "git",
+    "source-control",
+    "scm",
+    "multi-repo",
+    "filter"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onStartupFinished",
+    "onView:workbench.scm",
+    "onCommand:workbench.view.scm"
+  ],
+  "main": "./dist/extension.js",
+  "files": [
+    "dist/*.js",
+    "icon.png",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "extensionDependencies": [
+    "vscode.git"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "repofocus.toggle",
+        "title": "Toggle Filtering",
+        "category": "RepoFocus",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "repofocus.refresh",
+        "title": "Refresh",
+        "category": "RepoFocus",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "repofocus.copyDiagnostics",
+        "title": "Copy Diagnostics",
+        "category": "RepoFocus"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "repofocus.toggle",
+          "when": "view == workbench.scm && repofocus.compatible",
+          "group": "navigation@100"
+        },
+        {
+          "command": "repofocus.refresh",
+          "when": "view == workbench.scm && repofocus.filteringEnabled && repofocus.compatible",
+          "group": "navigation@101"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "RepoFocus",
+      "properties": {
+        "repofocus.alwaysShow": {
+          "type": "array",
+          "default": [],
+          "scope": "window",
+          "items": {
+            "type": "string"
+          },
+          "description": "Git repository glob patterns that remain visible even when clean. A pattern matches a repository's path (workspace-relative where it has one) or its directory name, so a bare name such as 'my-repo' works in any workspace shape."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "npm run typecheck && vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:integration": "npm run build && node scripts/run-integration-tests.mjs",
+    "test:full": "npm test && npm run test:integration",
+    "check:release-tag": "node scripts/check-release-tag.mjs",
+    "vscode:prepublish": "npm test && npm run build"
+  },
+  "dependencies": {
+    "minimatch": "11.0.13"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/vscode": "1.125.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "@vscode/test-electron": "3.1.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "5.1.2"
+  },
+  "allowScripts": {
+    "@vscode/vsce-sign@2.1.1": false,
+    "esbuild@0.28.2": false,
+    "fsevents@2.3.3": false
+  }
+}

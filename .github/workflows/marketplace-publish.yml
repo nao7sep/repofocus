@@ -1,0 +1,108 @@
+name: Marketplace publish
+
+# Publish the inspected VSIX without rebuilding; packaging is not byte-identical.
+# Dispatch is separate from tag builds so a tag cannot publish to the Marketplace.
+# The federated credential requires environment: marketplace (AADSTS700213 otherwise).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v1.0.0). Must be an existing draft release."
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  # Draft downloads failed with "release not found" under contents: read;
+  # gh must list releases with push access to find a draft by tag.
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: marketplace
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Install the npm version named by packageManager
+        shell: bash
+        run: npm install --global "$(node -p "require('./package.json').packageManager")"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package version
+        run: npm run check:release-tag
+
+      - name: Download the VSIX and its digest from the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          is_draft="$(gh release view "$RELEASE_TAG" --repo "${{ github.repository }}" --json isDraft --jq .isDraft)"
+          if [[ "$is_draft" != "true" ]]; then
+            echo "$RELEASE_TAG must identify a draft release" >&2
+            exit 1
+          fi
+          gh release download "$RELEASE_TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern '*.vsix' --pattern '*.vsix.sha256'
+          ls -la ./*.vsix ./*.vsix.sha256
+
+      - name: Verify the digest
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          vsix="repofocus-${version}.vsix"
+          digest_file="${vsix}.sha256"
+          if [[ "$(wc -l < "$digest_file")" -ne 1 ]]; then
+            echo "$digest_file must contain exactly one digest entry" >&2
+            exit 1
+          fi
+          expected_file="$(awk '{ print $2 }' "$digest_file")"
+          if [[ "${expected_file#\*}" != "$vsix" ]]; then
+            echo "$digest_file names '$expected_file', expected '$vsix'" >&2
+            exit 1
+          fi
+          sha256sum --check "$digest_file"
+
+      - name: Sign in to Azure as the publishing identity
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          # The identity holds no subscription role — it only needs a token for
+          # Azure DevOps — so a subscription-less login is expected, not a fault.
+          allow-no-subscriptions: true
+
+      - name: Publish to the Marketplace
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          vsix="repofocus-${version}.vsix"
+          echo "publishing $vsix"
+          npm exec vsce -- publish \
+            --packagePath "$vsix" \
+            --skip-duplicate \
+            --azure-credential
+
+      - name: Summary
+        run: |
+          item="$(node -p "const p = require('./package.json'); p.publisher + '.' + p.name")"
+          {
+            echo "## Published"
+            echo
+            echo "- Tag: \`$RELEASE_TAG\`"
+            echo "- Listing: https://marketplace.visualstudio.com/items?itemName=$item"
+            echo
+            echo "The GitHub release is still a **draft** — publishing it there is a separate, manual step."
+          } >> "$GITHUB_STEP_SUMMARY"
