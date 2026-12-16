@@ -90,6 +90,12 @@
       }
     ],
     "menus": {
+      "commandPalette": [
+        {
+          "command": "repofocus.toggle",
+          "when": "repofocus.compatible"
+        }
+      ],
       "view/title": [
         {
           "command": "repofocus.toggle",

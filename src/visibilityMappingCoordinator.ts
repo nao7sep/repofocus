@@ -96,6 +96,8 @@ export class VisibilityMappingCoordinator {
   private run: Promise<void> | undefined;
   private disposed = false;
   private hasBaseline = false;
+  private applyingInitialBaseline = false;
+  private desiredChangeDuringInitialApply = false;
   private touched = false;
   private savedSelection: GitRepository | undefined;
   private selectionCaptured = false;
@@ -111,7 +113,9 @@ export class VisibilityMappingCoordinator {
 
   constructor(private readonly options: VisibilityMappingCoordinatorOptions) {
     options.reconciler.onDidChangeDesiredVisibility(() => {
-      if (this.shouldFilter()) this.requestApplication();
+      if (!this.shouldFilter()) return;
+      if (this.hasBaseline) this.requestApplication();
+      else if (this.applyingInitialBaseline) this.desiredChangeDuringInitialApply = true;
     });
   }
 
@@ -293,6 +297,7 @@ export class VisibilityMappingCoordinator {
     // Preserve no-reset startup when filtering is ineligible. Once a batch has
     // mutated visibility, Off/closure must restore it through a fresh baseline.
     if (!filtering && !this.touched) {
+      this.nativeAllVisible = false;
       this.selectionCaptured = false;
       this.savedSelection = undefined;
       return;
@@ -336,6 +341,9 @@ export class VisibilityMappingCoordinator {
         this.savedSelection = undefined;
         return;
       }
+      // A foreign reset skips resetBaseline; mark touched before probing or
+      // hiding so Off or dropping below two repositories restores visibility.
+      this.touched = true;
       if (!this.options.reconciler.hasMappings(repositories, commands)) {
         const mappings = await mapVisibilityCommandsInOrder(
           repositories, commands, this.options.reconciler, this.options.probeTimings, signal,
@@ -344,14 +352,24 @@ export class VisibilityMappingCoordinator {
         this.options.reconciler.setMappings(mappings);
       }
       this.options.reconciler.setFilteringEnabled(true);
-      await this.options.reconciler.apply(repositories, this.savedSelection, signal,
-        this.options.probeTimings?.selectionTimeoutMilliseconds);
+      this.desiredChangeDuringInitialApply = false;
+      this.applyingInitialBaseline = true;
+      let changedDuringApply = false;
+      try {
+        await this.options.reconciler.apply(repositories, this.savedSelection, signal,
+          this.options.probeTimings?.selectionTimeoutMilliseconds);
+      } finally {
+        this.applyingInitialBaseline = false;
+        changedDuringApply = this.desiredChangeDuringInitialApply;
+        this.desiredChangeDuringInitialApply = false;
+      }
       this.selectionCaptured = false;
       this.savedSelection = undefined;
       this.hasBaseline = true;
       this.unavailableReason = undefined;
       this.reportedReason = undefined;
       this.options.onInitialized?.({ repositoryCount: repositories.length });
+      if (changedDuringApply && this.shouldFilter()) this.requestApplication();
     } catch (error) {
       this.hasBaseline = false;
       if (this.disposed) return;

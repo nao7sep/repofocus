@@ -38,6 +38,7 @@ const gitExtensionId = 'vscode.git';
 const filteringStateKey = 'repofocus.filteringEnabledByWorkspace';
 const resetRecordKey = 'repofocus.selectionModeResetInProgress';
 const selectionModeKey = 'repositories.selectionMode';
+const maxStashCheckConcurrency = 6;
 
 export interface RepoFocusExtensionApi {
   readonly git: GitApi;
@@ -170,6 +171,8 @@ async function start(
   }
   const evaluationLifetime = new AbortController();
   const pendingEvaluations = new Set<GitRepository>();
+  const activeEvaluations = new Set<GitRepository>();
+  const activeWorkers = new Set<Promise<void>>();
   const cachedGitEvaluations = new Map<GitRepository, CachedGitEvaluation>();
   context.subscriptions.push({
     dispose: () => {
@@ -179,28 +182,66 @@ async function start(
     },
   });
   let evaluationDrain: Promise<void> | undefined;
+  let resolveEvaluationDrain: (() => void) | undefined;
   let visibility!: VisibilityMappingCoordinator;
-  // Git's public state omits stashes. Coalesce per-repository change bursts so
-  // each repository runs at most one queued check serially without backlog.
-  const drainEvaluations = async (): Promise<void> => {
-    while (pendingEvaluations.size > 0 && !evaluationLifetime.signal.aborted) {
-      const next = pendingEvaluations.values().next().value!;
-      pendingEvaluations.delete(next);
-      await evaluate(next);
+  // Git's public state omits stashes. Run at most one check at a time per
+  // repository to coalesce change bursts, while bounding total git subprocess
+  // concurrency across repositories so large workspaces stay within settle.
+  const takeNextPendingRepository = (): GitRepository | undefined => {
+    for (const repository of pendingEvaluations) {
+      if (activeEvaluations.has(repository)) continue;
+      pendingEvaluations.delete(repository);
+      activeEvaluations.add(repository);
+      return repository;
+    }
+    return undefined;
+  };
+  const hasRunnableEvaluation = (): boolean => {
+    if (evaluationLifetime.signal.aborted) return false;
+    for (const repository of pendingEvaluations) {
+      if (!activeEvaluations.has(repository)) return true;
+    }
+    return false;
+  };
+  const runEvaluationWorker = async (): Promise<void> => {
+    while (!evaluationLifetime.signal.aborted) {
+      const next = takeNextPendingRepository();
+      if (!next) break;
+      try {
+        await evaluate(next);
+      } finally {
+        activeEvaluations.delete(next);
+      }
     }
   };
-  const startEvaluationDrain = (): void => {
-    evaluationDrain = drainEvaluations().finally(() => {
-      evaluationDrain = undefined;
-      if (pendingEvaluations.size > 0 && !evaluationLifetime.signal.aborted) {
-        startEvaluationDrain();
+  const scheduleEvaluationWorkers = (): void => {
+    if (evaluationLifetime.signal.aborted) return;
+    while (activeWorkers.size < maxStashCheckConcurrency && hasRunnableEvaluation()) {
+      if (!evaluationDrain) {
+        evaluationDrain = new Promise<void>(resolve => {
+          resolveEvaluationDrain = resolve;
+        });
       }
-    });
+      const worker = runEvaluationWorker().finally(() => {
+        activeWorkers.delete(worker);
+        if (hasRunnableEvaluation()) scheduleEvaluationWorkers();
+        if (activeWorkers.size === 0) {
+          const resolve = resolveEvaluationDrain;
+          evaluationDrain = undefined;
+          resolveEvaluationDrain = undefined;
+          resolve?.();
+        }
+      });
+      activeWorkers.add(worker);
+    }
   };
   const evaluateRepository = (repository: GitRepository): void => {
     if (evaluationLifetime.signal.aborted) return;
     pendingEvaluations.add(repository);
-    if (!evaluationDrain) startEvaluationDrain();
+    scheduleEvaluationWorkers();
+  };
+  const waitForEvaluations = async (): Promise<void> => {
+    while (evaluationDrain) await evaluationDrain;
   };
   const publishClassification = (
     repository: GitRepository,
@@ -296,6 +337,7 @@ async function start(
     },
     onRepositoryChanged: evaluateRepository,
     onRepositoryClosed: repository => {
+      pendingEvaluations.delete(repository);
       cachedGitEvaluations.delete(repository);
       alwaysShowMatcher.forget(repository.rootUri.toString());
       reconciler.removeRepository(repository);
@@ -397,8 +439,9 @@ async function start(
   }));
   visibility.requestRefresh();
 
-  const evaluateAll = (): void => {
+  const evaluateAll = async (): Promise<void> => {
     for (const repository of monitor.repositories) evaluateRepository(repository);
+    await waitForEvaluations();
   };
   const reclassifyAll = (): void => {
     for (const repository of monitor.repositories) {
@@ -439,8 +482,7 @@ async function start(
 
   const waitForSettled = async (): Promise<void> => {
     for (;;) {
-      const drain = evaluationDrain;
-      if (drain) await drain;
+      await waitForEvaluations();
       await alwaysShowMatcher.waitForIdle();
       await visibility.waitForIdle();
       if (!evaluationDrain && (evaluationLifetime.signal.aborted || pendingEvaluations.size === 0)) break;
@@ -450,6 +492,11 @@ async function start(
   let toggleRevision = 0;
   context.subscriptions.push(
     vscode.commands.registerCommand('repofocus.toggle', async () => {
+      if (!reconciler.compatible) {
+        const explanation = describeMappingState(visibility.mappingState, translate);
+        if (explanation) void vscode.window.showInformationMessage(explanation);
+        return;
+      }
       const revision = ++toggleRevision;
       try {
         const { enabled, saveError, contextError } = await filteringPreference.toggle();
@@ -463,7 +510,8 @@ async function start(
         // A later request owns the result even if it returns to the same value.
         if (revision !== toggleRevision) return;
         if (saveError !== undefined) void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError, translate));
-        if (!enabled) return;
+        await visibility.waitForIdle();
+        if (revision !== toggleRevision || !enabled || !reconciler.compatible) return;
         const explanation = describeMappingState(visibility.mappingState, translate);
         if (explanation) void vscode.window.showInformationMessage(explanation);
       } catch (error) {
@@ -476,7 +524,8 @@ async function start(
       logger.info('refresh.requested', 'Manual visibility refresh requested.');
       alwaysShow = readAlwaysShowConfiguration(logger, translate);
       alwaysShowMatcher.configure(alwaysShow);
-      evaluateAll();
+      await evaluateAll();
+      await alwaysShowMatcher.waitForIdle();
       visibility.refresh();
       await waitForSettled();
     }),

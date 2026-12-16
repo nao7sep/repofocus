@@ -1087,4 +1087,57 @@ describe('VisibilityMappingCoordinator', () => {
     expect(reset).toHaveBeenCalledTimes(2);
   });
 
+  it('marks touched after acceptForeignReset skips resetBaseline so dropping below two repositories or turning filtering off reveals hidden repositories', async () => {
+    for (const scenario of ['drop-below-two', 'turn-off-without-baseline'] as const) {
+      const native = nativeRepositories(['alpha', 'beta']);
+      let filteringRequested = true;
+      const execute = vi.fn(native.execute);
+      const resetNativeVisibility = vi.fn(native.reset);
+      const reconciler = new VisibilityReconciler({ toggle: execute, resetToAllVisible: resetNativeVisibility });
+      for (const repository of native.repositories) reconciler.setActionability(repository, clean);
+      const coordinator = new VisibilityMappingCoordinator({
+        filteringRequested: () => filteringRequested,
+        getCommands: () => Promise.resolve(native.discoveryCommands),
+        getRepositories: () => native.repositories,
+        topologyReady: () => true,
+        resetNativeVisibility,
+        reconciler,
+        probeTimings: { selectionTimeoutMilliseconds: 20 },
+        commandRetryMilliseconds: 0,
+        topologySettleMilliseconds: 0,
+      });
+
+      // Another window's reset runs before RepoFocus has ever run its own reset.
+      coordinator.acceptForeignReset();
+      await coordinator.waitForIdle();
+      expect(resetNativeVisibility).not.toHaveBeenCalled();
+      expect(coordinator.baselineEstablished).toBe(true);
+      expect(native.visible.size).toBe(0);
+      expect(reconciler.hiddenRepositoryCount).toBe(2);
+
+      if (scenario === 'drop-below-two') {
+        const closed = native.repositories[1];
+        native.close('beta');
+        reconciler.removeRepository(closed);
+        coordinator.requestRefresh();
+        await coordinator.waitForIdle();
+
+        expect(native.visible).toEqual(new Set(['alpha']));
+        expect(reconciler.hiddenRepositoryCount).toBe(0);
+      } else {
+        // Lose baseline via topology refresh, then turn filtering off before remapping.
+        coordinator.requestRefresh();
+        filteringRequested = false;
+        coordinator.updateFiltering();
+        await coordinator.waitForIdle();
+
+        expect(native.visible).toEqual(new Set(['alpha', 'beta']));
+        expect(reconciler.hiddenRepositoryCount).toBe(0);
+      }
+      expect(resetNativeVisibility).toHaveBeenCalledOnce();
+      coordinator.dispose();
+      reconciler.dispose();
+    }
+  });
+
 });

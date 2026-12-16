@@ -112,28 +112,94 @@ describe('AlwaysShowMatcher ownership', () => {
     expect(owner.evaluate('one', '/work/repo', reopened)).toEqual({ kind: 'matched', matches: false });
   });
 
-  it('caches a timed-out match and serves unrelated work only after termination', async () => {
-    const { owner, workers } = fixture();
+  it('trips generation failure on a match timeout and fails queued and matched work once after termination', async () => {
     const failed = vi.fn();
-    owner.evaluate('slow', '/work/repo', failed);
-    owner.evaluate('other', '/work/other', vi.fn());
+    const workers: FakeWorker[] = [];
+    const owner = new AlwaysShowMatcher({
+      createWorker: () => {
+        const worker = new FakeWorker();
+        workers.push(worker);
+        return worker;
+      },
+      matchTimeoutMilliseconds: 100,
+      onConfigurationFailure: failed,
+    });
+    owners.push(owner);
+    vi.useFakeTimers();
+    owner.configure(validateAlwaysShowPatterns(['repo*']));
+
+    const cleanChanged = vi.fn();
+    owner.evaluate('clean', '/work/clean', cleanChanged);
     await vi.advanceTimersByTimeAsync(0);
+    workers[0].emit('message', { kind: 'match', matches: false });
+    await owner.waitForIdle();
+    cleanChanged.mockClear();
+
+    const slowChanged = vi.fn();
+    const otherChanged = vi.fn();
+    owner.evaluate('slow', '/work/repo', slowChanged);
+    owner.evaluate('other', '/work/other', otherChanged);
+    await vi.advanceTimersByTimeAsync(0);
+
     let exited!: (code: number) => void;
     workers[0].terminate.mockImplementation(() => new Promise(resolve => { exited = resolve; }));
     await vi.advanceTimersByTimeAsync(100);
     expect(workers[0].terminate).toHaveBeenCalledOnce();
     expect(workers).toHaveLength(1);
     expect(failed).not.toHaveBeenCalled();
+    expect(slowChanged).not.toHaveBeenCalled();
+    expect(otherChanged).not.toHaveBeenCalled();
+
     exited(1);
-    await vi.advanceTimersByTimeAsync(0);
-    const result = owner.evaluate('slow', '/work/repo', failed);
-    expect(result.kind).toBe('failed');
-    if (result.kind === 'failed') expect(result.error).toBeInstanceOf(AlwaysShowTimeoutError);
-    expect(failed).toHaveBeenCalledOnce();
-    workers[1].emit('message', { kind: 'match', matches: true });
     await owner.waitForIdle();
-    expect(workers[1].requests.filter(request => request.kind === 'match')).toHaveLength(1);
-    expect(owner.evaluate('other', '/work/other', vi.fn())).toEqual({ kind: 'matched', matches: true });
+    expect(workers).toHaveLength(1);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(AlwaysShowTimeoutError));
+    const error = failed.mock.calls[0][0];
+    expect(cleanChanged).toHaveBeenCalledOnce();
+    expect(slowChanged).toHaveBeenCalledOnce();
+    expect(otherChanged).toHaveBeenCalledOnce();
+    expect(owner.evaluate('clean', '/work/clean', cleanChanged)).toEqual({ kind: 'failed', error });
+    expect(owner.evaluate('slow', '/work/repo', slowChanged)).toEqual({ kind: 'failed', error });
+    expect(owner.evaluate('other', '/work/other', otherChanged)).toEqual({ kind: 'failed', error });
+    expect(owner.evaluate('later', '/work/later', vi.fn())).toEqual({ kind: 'failed', error });
+    expect(workers).toHaveLength(1);
+  });
+
+  it('trips generation failure once when matching returns a worker failure across multiple repositories', async () => {
+    vi.useFakeTimers();
+    const failed = vi.fn();
+    const workers: FakeWorker[] = [];
+    const owner = new AlwaysShowMatcher({
+      createWorker: () => {
+        const worker = new FakeWorker();
+        workers.push(worker);
+        return worker;
+      },
+      onConfigurationFailure: failed,
+    });
+    owners.push(owner);
+    owner.configure(validateAlwaysShowPatterns(['repo*']));
+    const callbacks = ['one', 'two', 'three'].map(name => {
+      const changed = vi.fn();
+      owner.evaluate(name, `/work/${name}`, changed);
+      return changed;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    workers[0].emit('message', {
+      kind: 'failure',
+      error: { name: 'RangeError', message: 'stack overflow' },
+    });
+    await owner.waitForIdle();
+
+    expect(workers).toHaveLength(1);
+    expect(workers[0].terminate).toHaveBeenCalledOnce();
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed.mock.calls[0][0]).toMatchObject({ name: 'RangeError', message: 'stack overflow' });
+    for (const changed of callbacks) expect(changed).toHaveBeenCalledOnce();
+    expect(owner.evaluate('two', '/work/two', vi.fn())).toEqual({
+      kind: 'failed',
+      error: failed.mock.calls[0][0],
+    });
   });
 
   it('retains a generation failure without restarting on subsequent Git events', async () => {
@@ -184,9 +250,9 @@ describe('AlwaysShowMatcher ownership', () => {
     expect(owner.evaluate('clean', 'clean', changed)).toEqual({ kind: 'matched', matches: false });
     changed.mockClear();
 
-    owner.evaluate('slow', 'slow', vi.fn());
+    worker.emit('exit', 1);
     owner.evaluate('next', 'next', vi.fn());
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(0);
     await owner.waitForIdle();
     expect(failed).toHaveBeenCalledExactlyOnceWith(failure);
     expect(changed).toHaveBeenCalledOnce();
@@ -216,18 +282,22 @@ describe('AlwaysShowMatcher ownership', () => {
     await owner.waitForIdle();
     expect(reported).toEqual([['bad']]);
 
-    // More repositories, and a worker replaced after a match timeout, compile
+    // More repositories, and a worker replaced after an unexpected exit, compile
     // the same configuration again without reporting it again.
-    owner.evaluate('slow', '/work/slow', vi.fn());
+    owner.evaluate('first', '/work/first', vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    workers[1].emit('message', { kind: 'match', matches: false });
+    await owner.waitForIdle();
+    workers[1].emit('exit', 1);
     owner.evaluate('next', '/work/next', vi.fn());
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(100);
     expect(workers).toHaveLength(3);
     expect(workers[2].requests.map(request => request.kind)).toEqual(['configure', 'match']);
     workers[2].emit('message', { kind: 'match', matches: false });
     await owner.waitForIdle();
     expect(reported).toEqual([['bad']]);
 
+    workers[2].emit('exit', 1);
     owner.configure(validateAlwaysShowPatterns(['bad', 'repo*']));
     await owner.waitForIdle();
     expect(reported).toEqual([['bad'], ['bad']]);

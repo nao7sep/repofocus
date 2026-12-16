@@ -168,37 +168,42 @@ export class AlwaysShowMatcher {
         await this.ensureWorker(generation);
       } catch (error) {
         if (error instanceof MatchingInterrupted) continue;
-        await this.stopWorker();
-        if (generation !== this.generation || this.disposed) continue;
-        this.compilePending = false;
-        this.generationFailure = this.asError(error);
-        this.queued.clear();
-        this.options.onConfigurationFailure?.(this.generationFailure);
-        // A replacement worker can fail after an earlier one already matched
-        // some repositories. The whole generation must now stay visible.
-        for (const affected of this.records.values()) {
-          this.publish(affected, { kind: 'failed', error: this.generationFailure });
-        }
+        await this.failGeneration(error, generation);
         continue;
       }
       if (!record || key === undefined) continue;
       if (record.generation !== this.generation || this.records.get(key) !== record || this.disposed) continue;
-      let result: AlwaysShowResult;
       try {
         const response = await this.request(
           { kind: 'match', path: record.path },
           this.options.matchTimeoutMilliseconds ?? 1_000,
         );
         if (response.kind !== 'match') throw new Error('Unexpected always-show match response.');
-        result = { kind: 'matched', matches: response.matches };
+        if (record.generation === this.generation && this.records.get(key) === record && !this.disposed) {
+          this.publish(record, { kind: 'matched', matches: response.matches });
+        }
       } catch (error) {
-        await this.stopWorker();
-        if (error instanceof MatchingInterrupted) continue;
-        result = { kind: 'failed', error: this.asError(error) };
+        if (error instanceof MatchingInterrupted) {
+          await this.stopWorker();
+          continue;
+        }
+        await this.failGeneration(error, generation);
       }
-      if (record.generation === this.generation && this.records.get(key) === record && !this.disposed) {
-        this.publish(record, result);
-      }
+    }
+  }
+
+  private async failGeneration(error: unknown, generation: number): Promise<void> {
+    await this.stopWorker();
+    if (generation !== this.generation || this.disposed) return;
+    this.compilePending = false;
+    this.generationFailure = this.asError(error);
+    this.queued.clear();
+    this.options.onConfigurationFailure?.(this.generationFailure);
+    // A failure during setup, replacement, or matching can follow earlier
+    // matches; the whole generation must now stay visible without respawning.
+    for (const affected of this.records.values()) {
+      if (generation !== this.generation || this.disposed) break;
+      this.publish(affected, { kind: 'failed', error: this.generationFailure });
     }
   }
 

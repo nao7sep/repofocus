@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
@@ -9,7 +9,9 @@ import type { RepoFocusExtensionApi } from '../src/extension';
 import { AlwaysShowMatcher } from '../src/alwaysShowMatcher';
 import {
   defaultTranslate,
+  describeAlwaysShowFailure,
   describeInvalidAlwaysShow,
+  describeMappingState,
   describeOtherScmProvidersWarning,
   describeUncompilablePatterns,
   describeUnsavedFiltering,
@@ -20,7 +22,7 @@ const host = vi.hoisted(() => ({
   api: {} as unknown,
   stashPaths: new Set<string>(),
   stashError: undefined as Error | undefined,
-  readStashes: undefined as ((signal: AbortSignal) => Promise<boolean>) | undefined,
+  readStashes: undefined as ((signal: AbortSignal, path: string) => Promise<boolean>) | undefined,
   folderListeners: new Set<() => void>(),
   relative: (path: string) => path,
   errorSelection: undefined as string | undefined,
@@ -29,7 +31,8 @@ const host = vi.hoisted(() => ({
   homepage: 'https://example.invalid/docs' as string | undefined,
   openExternal: async () => true,
   clipboardText: '' as string,
-  execute: async (_command: string): Promise<void> => {},
+  execute: async (_command: string, ..._args: unknown[]): Promise<void> => {},
+  contextWrites: [] as [string, unknown][],
   commands: [] as string[],
   readCommands: undefined as (() => Promise<readonly string[]>) | undefined,
   mode: 'multiple',
@@ -55,7 +58,7 @@ const host = vi.hoisted(() => ({
 
 vi.mock('../src/stashReader', () => ({
   hasStashes: async (_git: string, path: string, signal: AbortSignal) => {
-    if (host.readStashes) return host.readStashes(signal);
+    if (host.readStashes) return host.readStashes(signal, path);
     if (host.stashError) throw host.stashError;
     return host.stashPaths.has(path);
   },
@@ -81,9 +84,9 @@ vi.mock('vscode', () => ({
     showWarningMessage: async (message: string) => { host.warnings.push(message); },
   },
   commands: {
-    executeCommand: (command: string) => {
+    executeCommand: (command: string, ...args: unknown[]) => {
       const handler = host.handlers.get(command);
-      return handler ? handler() : host.execute(command);
+      return handler ? handler() : host.execute(command, ...args);
     },
     getCommands: async () => host.readCommands ? host.readCommands() : host.commands,
     registerCommand: (command: string, handler: () => Promise<void>) => {
@@ -170,6 +173,7 @@ afterEach(() => {
     host.userMode = undefined;
     host.workspaceMode = undefined;
     host.settingWrites = [];
+    host.contextWrites = [];
     host.workspaceStore.clear();
     host.globalStore.clear();
     runtime = undefined;
@@ -178,8 +182,15 @@ afterEach(() => {
   }
 });
 
-async function activateFixture({ initiallyOpen = true } = {}) {
-  const names = ['alpha', 'beta'];
+async function activateFixture({
+  initiallyOpen = true,
+  names = ['alpha', 'beta'],
+  initialFilteringEnabled = true,
+}: {
+  initiallyOpen?: boolean;
+  names?: readonly string[];
+  initialFilteringEnabled?: boolean;
+} = {}) {
   const visible = new Set(initiallyOpen ? names : []);
   let selected: string | undefined = names[0];
   const commands: string[] = [];
@@ -212,8 +223,11 @@ async function activateFixture({ initiallyOpen = true } = {}) {
     },
   };
   host.commands = [selectionModeCommands.single, selectionModeCommands.multiple, ...toggles];
-  host.execute = async command => {
-    if (command === 'setContext') return;
+  host.execute = async (command, ...args) => {
+    if (command === 'setContext') {
+      host.contextWrites.push([args[0] as string, args[1]]);
+      return;
+    }
     commands.push(command);
     if (command === selectionModeCommands.single || command === selectionModeCommands.multiple) {
       host.mode = command === selectionModeCommands.single ? 'single' : 'multiple';
@@ -239,7 +253,7 @@ async function activateFixture({ initiallyOpen = true } = {}) {
   const context = {
     subscriptions, extensionMode: 1, asAbsolutePath: () => host.workerPath, extension: { packageJSON: { version: 'fixture', homepage: host.homepage } },
     workspaceState: {
-      get: (key: string) => (key === resetRecordKey ? host.workspaceStore.get(key) : true),
+      get: (key: string) => (key === resetRecordKey ? host.workspaceStore.get(key) : initialFilteringEnabled),
       update: async (key: string, value: unknown) => {
         if (key !== resetRecordKey) return host.saveStoredValue(value);
         if (value === undefined) host.workspaceStore.delete(key);
@@ -387,14 +401,55 @@ it('aborts the active stash read and discards queued evaluations when stopped', 
   const read = new Promise<boolean>(resolve => { finishRead = resolve; });
   const signals: AbortSignal[] = [];
   host.readStashes = signal => { signals.push(signal); return read; };
-  const { repositories } = await activateFixture();
-  expect(signals).toHaveLength(1);
+  const names = Array.from({ length: 10 }, (_, index) => `repo-${index}`);
+  const { repositories } = await activateFixture({ names });
+  expect(signals).toHaveLength(6);
   stopLikeHost();
-  expect(signals[0].aborted).toBe(true);
+  expect(signals.every(signal => signal.aborted)).toBe(true);
   finishRead(true);
   await runtime!.waitForSettled();
-  expect(signals).toHaveLength(1);
-  expect(runtime!.getActionability(repositories[0])).toBeUndefined();
+  expect(signals).toHaveLength(6);
+  expect(repositories.every(repository => runtime!.getActionability(repository) === undefined)).toBe(true);
+});
+
+it('runs stash checks with bounded concurrency within the settle window and awaits evaluateAll before repofocus.refresh', async () => {
+  vi.useFakeTimers();
+  let inFlight = 0;
+  let maxInFlight = 0;
+  host.readStashes = () => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    return new Promise<boolean>(resolve => {
+      setTimeout(() => {
+        inFlight -= 1;
+        resolve(false);
+      }, 200);
+    });
+  };
+  const names = Array.from({ length: 15 }, (_, index) => `repo-${index}`);
+  const { visible, commands } = await activateFixture({ names });
+  // 15 repos * 200ms serially would exceed 1s; bounded concurrency 6 finishes in 600ms.
+  await vi.advanceTimersByTimeAsync(1_000);
+  await runtime!.waitForSettled();
+  expect(maxInFlight).toBe(6);
+  expect(visible.size).toBe(0);
+  expect(commands.filter(command => command === selectionModeCommands.single)).toHaveLength(1);
+
+  commands.length = 0;
+  let releaseRefreshStashes!: () => void;
+  const refreshGate = new Promise<void>(resolve => { releaseRefreshStashes = resolve; });
+  host.readStashes = async (_signal, path) => {
+    await refreshGate;
+    return path === '/repo-0';
+  };
+  const refreshed = host.handlers.get('repofocus.refresh')!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(commands).toEqual([]);
+
+  releaseRefreshStashes();
+  await refreshed;
+  expect(visible).toEqual(new Set(['repo-0']));
+  expect(commands.filter(command => command === selectionModeCommands.single)).toHaveLength(1);
 });
 
 it('issues no host command and leaves no timer once stopped', async () => {
@@ -582,6 +637,66 @@ it('suppresses an old failed-save warning when three toggles return to the same 
   expect(runtime!.isFilteringEnabled()).toBe(false);
   expect(host.warnings).toEqual([]);
   expect(host.errors).toEqual([]);
+});
+
+it('awaits visibility settlement before showing mappingState explanations on repofocus.toggle', async () => {
+  vi.useFakeTimers();
+  setSelectionModeSetting('user', 'single');
+  await activateFixture({ initialFilteringEnabled: false });
+  await vi.advanceTimersByTimeAsync(1_000);
+  await runtime!.waitForSettled();
+  expect(host.infos).toEqual([]);
+
+  await host.handlers.get('repofocus.toggle')!();
+  expect(host.infos).toEqual([describeMappingState('selection-mode-single')]);
+});
+
+it('shows no stale unavailability explanation when repofocus.toggle enables filtering after provider recovery', async () => {
+  vi.useFakeTimers();
+  const { visible } = await activateFixture({ initialFilteringEnabled: true });
+  host.commands = [...host.commands, `${visibilityCommandPrefix}scm99`];
+  await vi.advanceTimersByTimeAsync(6_000);
+  await runtime!.waitForSettled();
+
+  await host.handlers.get('repofocus.toggle')!();
+  host.commands = host.commands.slice(0, -1);
+  await host.handlers.get('repofocus.toggle')!();
+  expect(host.infos).toEqual([]);
+  expect(visible.size).toBe(0);
+});
+
+it('guards repofocus.toggle against incompatible state and hides it from the Command Palette', async () => {
+  vi.useFakeTimers();
+  await activateFixture();
+  host.execute = async (command, ...args) => {
+    if (command === 'setContext') {
+      host.contextWrites.push([args[0] as string, args[1]]);
+      return;
+    }
+    throw new Error('native unavailable');
+  };
+  await vi.advanceTimersByTimeAsync(1_000);
+  await runtime!.waitForSettled();
+  expect(host.contextWrites).toContainEqual(['repofocus.compatible', false]);
+
+  let saveCalls = 0;
+  host.saveStoredValue = async () => { saveCalls += 1; };
+  host.contextWrites = [];
+  host.infos = [];
+
+  await host.handlers.get('repofocus.toggle')!();
+  expect(runtime!.isFilteringEnabled()).toBe(true);
+  expect(saveCalls).toBe(0);
+  expect(host.contextWrites).toEqual([]);
+  expect(host.infos).toEqual([describeMappingState('incompatible')]);
+
+  const manifest = JSON.parse(
+    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  ) as { contributes: { menus: { commandPalette?: { command: string; when?: string }[] } } };
+  expect(manifest.contributes.menus.commandPalette).toContainEqual({
+    command: 'repofocus.toggle',
+    when: 'repofocus.compatible',
+  });
 });
 
 
@@ -805,6 +920,45 @@ describe('alwaysShow setting notices', () => {
     expect(host.warnings).toEqual([notice, notice]);
     await changeAlwaysShow(['beta']);
     expect(host.warnings).toHaveLength(2);
+  });
+
+  it('warns once and fails fast across multiple repositories when alwaysShow matching fails in the worker', async () => {
+    const availableWorkerPath = host.workerPath;
+    const failingMatchWorkerPath = join(root, 'failingMatchWorker.cjs');
+    const spawnLogPath = join(root, 'failingMatchSpawns.txt');
+    await writeFile(
+      failingMatchWorkerPath,
+      [
+        "const { appendFileSync } = require('node:fs');",
+        "const { parentPort } = require('node:worker_threads');",
+        `appendFileSync(${JSON.stringify(spawnLogPath)}, 'spawn\\n');`,
+        "parentPort.on('message', req => {",
+        "  if (req.kind === 'configure') parentPort.postMessage({ kind: 'ready', uncompilable: [] });",
+        "  else parentPort.postMessage({ kind: 'failure', error: { name: 'Error', message: 'match failed' } });",
+        '});',
+      ].join('\n'),
+      'utf8',
+    );
+    host.alwaysShow = ['alpha'];
+    host.workerPath = failingMatchWorkerPath;
+    try {
+      const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
+      const { visible, repositories } = await activateFixture({ names });
+      await runtime!.waitForSettled();
+
+      expect(host.warnings).toEqual([describeAlwaysShowFailure()]);
+      expect(host.logs.filter(line => line.includes('always_show.prepare_failed'))).toHaveLength(1);
+      expect(host.logs.filter(line => line.includes('repository.evaluation_failed'))).toHaveLength(0);
+      expect(readFileSync(spawnLogPath, 'utf8').trim().split('\n')).toHaveLength(1);
+      expect(visible.size).toBe(5);
+      expect(repositories.every(repository => runtime!.getActionability(repository)?.actionable)).toBe(true);
+
+      host.workerPath = availableWorkerPath;
+      await host.handlers.get('repofocus.refresh')!();
+      expect(visible).toEqual(new Set(['alpha']));
+    } finally {
+      host.workerPath = availableWorkerPath;
+    }
   });
 });
 
