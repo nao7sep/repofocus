@@ -90,6 +90,7 @@ class SettleWait {
  */
 export class VisibilityMappingCoordinator {
   private refreshPending = false;
+  private refreshPreparing = false;
   private recoveryRequested = false;
   private runAbort: AbortController | undefined;
   private requestedAt = 0;
@@ -113,7 +114,7 @@ export class VisibilityMappingCoordinator {
 
   constructor(private readonly options: VisibilityMappingCoordinatorOptions) {
     options.reconciler.onDidChangeDesiredVisibility(() => {
-      if (!this.shouldFilter()) return;
+      if (this.refreshPreparing || !this.shouldFilter()) return;
       if (this.hasBaseline) this.requestApplication();
       else if (this.applyingInitialBaseline) this.desiredChangeDuringInitialApply = true;
     });
@@ -130,9 +131,10 @@ export class VisibilityMappingCoordinator {
   }
 
   /**
-   * Captures selection and invalidates the current baseline without starting a
-   * drain yet, so callers refreshing upstream state can finish evaluating
-   * before the reset and fresh baseline apply run.
+   * Captures selection and suspends incremental desired-visibility applications
+   * without invalidating `hasBaseline`, so callers refreshing upstream state
+   * avoid premature native toggles while still letting an explicit Toggle Off
+   * reveal hidden repositories incrementally if it arrives mid-refresh.
    */
   prepareRefresh(): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
@@ -140,20 +142,22 @@ export class VisibilityMappingCoordinator {
       clearTimeout(this.commandRegistrationRetry);
       this.commandRegistrationRetry = undefined;
     }
+    this.refreshPreparing = true;
     this.refreshPending = false;
     this.runAbort?.abort();
     if (!this.selectionCaptured) {
       this.savedSelection = this.options.getRepositories().find(repository => repository.ui.selected);
       this.selectionCaptured = true;
     }
-    this.hasBaseline = false;
-    this.nativeAllVisible = false;
     this.settle.cancel();
   }
 
   requestRefresh(settleTopology = true): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
     this.prepareRefresh();
+    this.refreshPreparing = false;
+    this.hasBaseline = false;
+    this.nativeAllVisible = false;
     this.refreshPending = true;
     this.requestedAt = settleTopology ? performance.now() : -Infinity;
     this.startDrain();
