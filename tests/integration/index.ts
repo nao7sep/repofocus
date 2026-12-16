@@ -522,16 +522,6 @@ export async function run(): Promise<void> {
   await vscode.commands.executeCommand('repofocus.refresh');
   await whenSettled(api, () => api.isHiddenByRepoFocus(reopenedAlpha) ? true : undefined, 'resuming filtering after foreign provider disposal');
 
-  const visualPauseMilliseconds = Number(process.env.REPOFOCUS_VISUAL_PAUSE_MS ?? '0');
-  if (visualPauseMilliseconds > 0) {
-    await configuration.update('alwaysShow', ['alpha'], vscode.ConfigurationTarget.Workspace);
-    await whenSettled(api, () =>
-      !api.isHiddenByRepoFocus(reopenedAlpha) && !api.isHiddenByRepoFocus(beta) ? true : undefined,
-    );
-    await new Promise(resolve => setTimeout(resolve, visualPauseMilliseconds));
-    await configuration.update('alwaysShow', [], vscode.ConfigurationTarget.Workspace);
-  }
-
   await vscode.commands.executeCommand('repofocus.toggle');
   await api.waitForSettled();
   assert.equal(api.isHiddenByRepoFocus(reopenedAlpha), false);

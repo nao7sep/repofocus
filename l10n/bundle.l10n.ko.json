@@ -11,7 +11,6 @@
   "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "필터링을 켰지만 VS Code가 해당 선택을 저장하지 못했습니다. 창을 다시 로드하면 유지되지 않을 수 있습니다.",
   "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "필터링을 껐지만 VS Code가 해당 선택을 저장하지 못했습니다. 창을 다시 로드하면 유지되지 않을 수 있습니다.",
   "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "alwaysShow 설정이 문자열 패턴 목록이 아니므로 RepoFocus가 이 설정을 무시합니다.",
-  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "RepoFocus가 alwaysShow 패턴을 확인하지 못해 모든 리포지토리를 표시하고 있습니다. '새로 고침'을 실행하여 다시 시도하십시오.",
   "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "RepoFocus가 alwaysShow 패턴 \"{0}\"을(를) 컴파일하지 못해 무시하고 있습니다.",
   "RepoFocus diagnostics copied to the clipboard.": "RepoFocus 진단 정보를 클립보드에 복사했습니다.",
   "Copy Diagnostics": "진단 정보 복사",

@@ -11,13 +11,6 @@ describe('readStoredFilteringEnabled', () => {
   });
 });
 
-function deferred() {
-  let resolve!: () => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<void>((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
-
 function preference(overrides: Partial<ConstructorParameters<typeof FilteringPreference>[0]> = {}) {
   return new FilteringPreference({
     initialValue: true,
@@ -82,45 +75,6 @@ describe('FilteringPreference', () => {
 
     const results = await Promise.all([state.toggle(), state.toggle(), state.toggle()]);
     expect(results.map(result => result.enabled)).toEqual([false, true, false]);
-    expect(state.current).toBe(false);
-  });
-
-  it('never lets a late write land after a newer preference', async () => {
-    const firstWrite = deferred();
-    const stored: boolean[] = [];
-    const firstWriteStarted = deferred();
-    const persist = vi.fn((value: boolean) => {
-      if (persist.mock.calls.length === 1) firstWriteStarted.resolve();
-      const write = persist.mock.calls.length === 1 ? firstWrite.promise : Promise.resolve();
-      return write.then(() => { stored.push(value); });
-    });
-    const state = preference({ persist });
-
-    const first = state.toggle();
-    await firstWriteStarted.promise;
-    expect(persist.mock.calls).toEqual([[false]]);
-    const second = state.toggle();
-    await Promise.resolve();
-    expect(persist).toHaveBeenCalledOnce();
-    firstWrite.resolve();
-    await Promise.all([first, second]);
-
-    expect(stored).toEqual([false, true]);
-    expect(stored.at(-1)).toBe(state.current);
-  });
-
-  it('coalesces queued writes into one write of the latest value', async () => {
-    const firstWrite = deferred();
-    const persist = vi.fn((_value: boolean) =>
-      persist.mock.calls.length === 1 ? firstWrite.promise : Promise.resolve());
-    const state = preference({ persist });
-
-    const toggles = [state.toggle(), state.toggle(), state.toggle()];
-    firstWrite.resolve();
-    await Promise.all(toggles);
-
-    // The queued true and false cancel out, so nothing more is written.
-    expect(persist.mock.calls).toEqual([[false]]);
     expect(state.current).toBe(false);
   });
 

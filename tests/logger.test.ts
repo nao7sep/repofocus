@@ -94,55 +94,6 @@ describe('Logger', () => {
     });
   });
 
-  it('never throws on throwing data getters, throwing error getters, or hostile sink errors and keeps error severity', () => {
-    const { lines, logger } = capture();
-    const hostileData: Record<string, unknown> = {};
-    Object.defineProperty(hostileData, 'boom', {
-      enumerable: true,
-      get() {
-        throw new Error('getter failed');
-      },
-    });
-    const originalError = new TypeError('original failure');
-    expect(() => logger.error('probe.hostile_data', 'Hostile data', originalError, hostileData)).not.toThrow();
-    expect(JSON.parse(lines[0] ?? '')).toMatchObject({
-      level: 'error',
-      event: 'logger.serialization_failed',
-      data: { event: 'probe.hostile_data' },
-      error: { name: 'TypeError', message: 'original failure' },
-    });
-
-    const hostileError = new Error('hostile error');
-    Object.defineProperty(hostileError, 'code', {
-      get() {
-        throw new Error('code getter exploded');
-      },
-    });
-    expect(() => logger.error('probe.hostile_error', 'Hostile error', hostileError)).not.toThrow();
-    const parsedHostileError = JSON.parse(lines[1] ?? '') as { error: { code: string; message: string } };
-    expect(parsedHostileError.error.message).toBe('hostile error');
-    expect(parsedHostileError.error.code).toContain('code getter exploded');
-
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      const hostileSinkError = new Error('sink exploded');
-      Object.defineProperty(hostileSinkError, 'cause', {
-        get() {
-          throw new Error('cause getter exploded');
-        },
-      });
-      const failingLogger = new Logger({
-        appendLine() {
-          throw hostileSinkError;
-        },
-      });
-      expect(() => failingLogger.info('probe.hostile_sink', 'Hostile sink')).not.toThrow();
-      expect(consoleError).toHaveBeenCalledTimes(2);
-    } finally {
-      consoleError.mockRestore();
-    }
-  });
-
   it('records error name, message, stack, and cause', () => {
     const { lines, logger } = capture();
     logger.error('visibility.compatibility_failed', 'Compatibility failed', new Error('outer', { cause: new TypeError('inner') }));

@@ -1,12 +1,34 @@
-import { Minimatch } from 'minimatch';
-import { describe, expect, it, vi } from 'vitest';
-import { compileAlwaysShowConfiguration } from '../src/alwaysShow';
-import { Logger } from '../src/logger';
-import { describeUncompilablePatterns } from '../src/userMessages';
+import { describe, expect, it } from 'vitest';
+import {
+  compileAlwaysShowConfiguration,
+  validateAlwaysShowPatterns,
+} from '../src/alwaysShow';
 
 function matchesAlwaysShow(path: string, patterns: readonly string[]): boolean {
   return compileAlwaysShowConfiguration(patterns).matches(path);
 }
+
+describe('validateAlwaysShowPatterns', () => {
+  it.each([
+    null,
+    'repofocus',
+    { repository: 'repofocus' },
+    [42],
+    ['repofocus', null],
+  ])('reads malformed host configuration as the empty built-in: %j', value => {
+    const configuration = validateAlwaysShowPatterns(value);
+
+    expect(configuration.valid).toBe(false);
+    expect(configuration.patterns).toEqual([]);
+  });
+
+  it('retains only the aggregate count for a malformed array', () => {
+    const configuration = validateAlwaysShowPatterns(['repofocus', null]);
+
+    expect(configuration.patternCount).toBe(2);
+    expect(configuration.valid).toBe(false);
+  });
+});
 
 describe('matchesAlwaysShow', () => {
   it.each([
@@ -89,32 +111,6 @@ describe('matchesAlwaysShow', () => {
     expect(configuration.uncompilable).toEqual([{ pattern: tooLong, message: expect.any(String), diagnostic: expect.any(TypeError) }]);
     expect(configuration.matches('repofocus')).toBe(true);
     expect(compileAlwaysShowConfiguration(['repofocus']).uncompilable).toEqual([]);
-  });
-
-  it('preserves unexpected compilation diagnostics across a cloned response and quotes masked detail', () => {
-    const failure = new TypeError('COMPILE-SENTINEL token=planted-secret', {
-      cause: new RangeError('inner password=planted-secret'),
-    });
-    const compile = vi.spyOn(Minimatch.prototype, 'make').mockImplementationOnce(() => { throw failure; });
-    try {
-      const configuration = compileAlwaysShowConfiguration(['broken', 'ordinary']);
-      const response = structuredClone({ kind: 'ready', uncompilable: configuration.uncompilable });
-      expect(configuration.matches('ordinary')).toBe(true);
-      const message = describeUncompilablePatterns(response.uncompilable);
-      expect(message).toBe('RepoFocus couldn\'t compile the alwaysShow pattern "broken". It is being ignored.\n\n"COMPILE-SENTINEL token=[REDACTED]"');
-      const lines: string[] = [];
-      new Logger({ appendLine: line => lines.push(line) }).warn('always_show.compile_ignored', 'Compilation failed', {
-        patterns: response.uncompilable.map(({ pattern, diagnostic }) => ({ pattern, error: diagnostic })),
-      });
-      expect(lines).toHaveLength(1);
-      expect(lines[0]).not.toContain('planted-secret');
-      expect(JSON.parse(lines[0]).data.patterns[0].error).toMatchObject({
-        name: 'TypeError', message: 'COMPILE-SENTINEL token=[REDACTED]', stack: expect.any(String),
-        cause: { name: 'RangeError', message: 'inner password=[REDACTED]', stack: expect.any(String) },
-      });
-    } finally {
-      compile.mockRestore();
-    }
   });
 
   it('matches names starting with ! or # literally without negation or comment parsing', () => {

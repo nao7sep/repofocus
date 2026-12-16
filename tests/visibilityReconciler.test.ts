@@ -74,33 +74,40 @@ describe('VisibilityReconciler batch application', () => {
     expect(f.visible.size).toBe(2); expect(reconciler.compatible).toBe(false); expect(f.onError).toHaveBeenCalledOnce();
   });
   it('continues applying visibility and stays compatible if selection restoration times out', async () => {
-    const visible = new Set(['a', 'b', 'c']);
-    const repositories = ['a', 'b', 'c'].map(name => ({
-      rootUri: { toString: () => name },
-      // Simulates a host whose native ui.selected never flips to the target before timeout.
-      ui: { get selected() { return false; }, onDidChange: () => ({ dispose() {} }) },
-    })) as unknown as GitRepository[];
-    const toggle = vi.fn(async (name: string) => {
-      if (!visible.delete(name)) visible.add(name);
-    });
-    const onError = vi.fn();
-    const onSelectionRestoreFailed = vi.fn();
-    const reconciler = new VisibilityReconciler({ toggle, onError, onSelectionRestoreFailed });
-    reconciler.setMappings(repositories.map(repository => ({ repository, command: repository.rootUri.toString() })));
-    reconciler.setFilteringEnabled(true);
-    reconciler.setActionability(repositories[0], { actionable: true, reasons: [{ kind: 'unstaged', count: 1 }] });
-    reconciler.setActionability(repositories[1], { actionable: true, reasons: [{ kind: 'unpublished' }] });
-    reconciler.setActionability(repositories[2], { actionable: false, reasons: [] });
+    vi.useFakeTimers();
+    try {
+      const visible = new Set(['a', 'b', 'c']);
+      const repositories = ['a', 'b', 'c'].map(name => ({
+        rootUri: { toString: () => name },
+        // Simulates a host whose native ui.selected never flips to the target before timeout.
+        ui: { get selected() { return false; }, onDidChange: () => ({ dispose() {} }) },
+      })) as unknown as GitRepository[];
+      const toggle = vi.fn(async (name: string) => {
+        if (!visible.delete(name)) visible.add(name);
+      });
+      const onError = vi.fn();
+      const onSelectionRestoreFailed = vi.fn();
+      const reconciler = new VisibilityReconciler({ toggle, onError, onSelectionRestoreFailed });
+      reconciler.setMappings(repositories.map(repository => ({ repository, command: repository.rootUri.toString() })));
+      reconciler.setFilteringEnabled(true);
+      reconciler.setActionability(repositories[0], { actionable: true, reasons: [{ kind: 'unstaged', count: 1 }] });
+      reconciler.setActionability(repositories[1], { actionable: true, reasons: [{ kind: 'unpublished' }] });
+      reconciler.setActionability(repositories[2], { actionable: false, reasons: [] });
 
-    await reconciler.apply(repositories, repositories[1], new AbortController().signal, 1);
+      const applied = reconciler.apply(repositories, repositories[1], new AbortController().signal);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await applied;
 
-    expect(onSelectionRestoreFailed).toHaveBeenCalledOnce();
-    expect(onSelectionRestoreFailed).toHaveBeenCalledWith(repositories[1]);
-    expect(onError).not.toHaveBeenCalled();
-    expect(reconciler.compatible).toBe(true);
-    expect(visible).toEqual(new Set(['a', 'b']));
-    expect(reconciler.hiddenRepositoryCount).toBe(1);
-    expect(reconciler.isHiddenByRepoFocus(repositories[2])).toBe(true);
+      expect(onSelectionRestoreFailed).toHaveBeenCalledOnce();
+      expect(onSelectionRestoreFailed).toHaveBeenCalledWith(repositories[1]);
+      expect(onError).not.toHaveBeenCalled();
+      expect(reconciler.compatible).toBe(true);
+      expect(visible).toEqual(new Set(['a', 'b']));
+      expect(reconciler.hiddenRepositoryCount).toBe(1);
+      expect(reconciler.isHiddenByRepoFocus(repositories[2])).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('allows explicit retry after recovery failure, but never acts on dispose', async () => {
     const reset = vi.fn().mockRejectedValueOnce(new Error('reset failed')).mockResolvedValue(undefined);

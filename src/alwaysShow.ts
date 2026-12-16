@@ -25,7 +25,28 @@ function candidates(reportedPath: string): string[] {
   return name && name !== path ? [path, name] : [path];
 }
 
-/** Pure compiled matcher; production uses it only inside the isolated worker. */
+export interface AlwaysShowPatterns {
+  readonly patterns: readonly string[];
+  readonly patternCount: number;
+  readonly valid: boolean;
+}
+
+export function validateAlwaysShowPatterns(value: unknown): AlwaysShowPatterns {
+  // An invalid set reads as the built-in empty list rather than half-applying;
+  // the caller logs it and warns the user.
+  if (!Array.isArray(value)) {
+    return { patternCount: 0, patterns: [], valid: false };
+  }
+  const patterns = value as readonly unknown[];
+  if (patterns.some(pattern => typeof pattern !== 'string')) {
+    // Settings normally reject this shape, but a hand-edited or synced value can
+    // bypass validation; it is never compiled.
+    return { patternCount: patterns.length, patterns: [], valid: false };
+  }
+  return { patternCount: patterns.length, patterns: [...patterns] as string[], valid: true };
+}
+
+/** Pure compiled matcher evaluated synchronously in-process. */
 export interface AlwaysShowConfiguration {
   readonly matches: (reportedPath: string) => boolean;
   /** Patterns minimatch could not compile; they are left out of matching. */

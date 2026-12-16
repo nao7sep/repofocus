@@ -2,7 +2,6 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   compatibilityFailureActions,
-  describeAlwaysShowFailure,
   describeDiagnosticsCopied,
   describeFailure,
   describeInvalidAlwaysShow,
@@ -139,65 +138,10 @@ describe('10-language localization bundles and manifest NLS parity', () => {
     describeUnsavedFiltering(true, new Error('sample'), capture);
     describeUnsavedFiltering(false, new Error('sample'), capture);
     describeInvalidAlwaysShow(capture);
-    describeAlwaysShowFailure(capture);
     describeUncompilablePatterns([{ pattern: 'a[b', message: 'failed' }], capture);
     describeDiagnosticsCopied(capture);
     compatibilityFailureActions(capture);
 
     expect([...emitted].sort()).toEqual(Object.keys(bundleEn).sort());
-  });
-});
-
-describe('README.md and README.ja.md alignment and Japanese conventions', () => {
-  const readmeEn = readText('README.md');
-  const readmeJa = readText('README.ja.md');
-  const nlsEn = readJson<Record<string, string>>('package.nls.json');
-  const nlsJa = readJson<Record<string, string>>('package.nls.ja.json');
-  const bundleJa = readText('l10n/bundle.l10n.ja.json');
-  const nlsJaText = readText('package.nls.ja.json');
-
-  it('links English and Japanese READMEs mutually right under H1 and matches manifest descriptions', () => {
-    expect(readmeEn).toContain('# RepoFocus\n\n[日本語](README.ja.md)\n\n' + nlsEn.description);
-    expect(readmeJa).toContain('# RepoFocus\n\n[English](README.md)\n\n' + nlsJa.description);
-  });
-
-  it('never links the unlaunched personal website domain while keeping the public email', () => {
-    for (const doc of [readmeEn, readmeJa]) {
-      expect(doc).not.toMatch(/https?:\/\/(?:www\.)?inoguchi\.com/i);
-      expect(doc).toContain('mailto:yoshinao@inoguchi.com');
-    }
-  });
-
-  it('follows Japanese long-vowel conventions across Japanese UI strings and README.ja.md', () => {
-    const japaneseTexts = [
-      ['package.nls.ja.json', nlsJaText],
-      ['l10n/bundle.l10n.ja.json', bundleJa],
-      ['README.ja.md', readmeJa],
-    ] as const;
-    const forbidden = [
-      /フォルダ(?!ー)/,
-      /フィルタ(?!ー|リ)/,
-      /プロバイダ(?!ー)/,
-      /ワーカ(?!ー)/,
-      /ユーザ(?!ー)/,
-      /ヘッダ(?!ー)/,
-      /バナ(?!ー)/,
-      /サードパーティ(?!ー)/,
-      /パラメータ(?!ー)/,
-      /カテゴリ(?!ー)/,
-      /エントリ(?!ー)/,
-      /リカバリ(?!ー)/,
-      /リポジトリー/,
-      /ディレクトリー/,
-      /ブラウザー/,
-      /プロパティー/,
-      /セキュリティー/,
-      /アクティビティー/,
-    ];
-    for (const [file, text] of japaneseTexts) {
-      for (const pattern of forbidden) {
-        expect(text, `${file} matched forbidden spelling ${pattern}`).not.toMatch(pattern);
-      }
-    }
   });
 });

@@ -49,19 +49,19 @@ Each glob pattern matches either the path VS Code reports (workspace-relative in
 
 Matching **ignores upper and lower case on every platform** (macOS, Windows, and Linux), matches dot-prefixed names, and accepts both `/` and `\` separators. Brace expansion (`{api,web}`), negation (`!`), and `#` comments are disabled so repository names starting with `!` or `#` match literally; list multiple patterns separately.
 
-Pattern matching runs in an isolated worker thread so slow or malformed patterns cannot freeze VS Code's Extension Host. A non-list setting (or one containing non-strings) is ignored as a whole with a warning. Individual patterns that cannot be compiled are ignored with a warning while the remaining patterns still apply. If pattern evaluation fails or times out, affected repositories stay visible; changing the setting or running **RepoFocus: Refresh** tries again.
+A non-list setting (or one containing non-strings) is ignored as a whole with a warning. Individual patterns that cannot be compiled are ignored with a warning while the remaining patterns still apply.
 
 ## Visibility and recovery
 
 ### Why `"single"` selection mode pauses filtering
 
-RepoFocus requires `scm.repositories.selectionMode` to be `"multiple"` or unset. Because `"single"` mode instructs VS Code to display only one repository at a time, RepoFocus cannot keep a multi-repository filtered set visible and never overwrites a `"single"` mode you chose (except if you manually set `"single"` in the same settings scope while an earlier interrupted reset is still recorded as pending, in which case the next activation finishes returning that scope to `"multiple"`). If `"single"` is active, filtering stands down with a message; set `scm.repositories.selectionMode` back to `"multiple"` or remove it to resume.
+RepoFocus requires `scm.repositories.selectionMode` to be `"multiple"` or unset. Because `"single"` mode instructs VS Code to display only one repository at a time, RepoFocus cannot keep a multi-repository filtered set visible and never overwrites a `"single"` mode you chose. If `"single"` is active, filtering stands down with a message; set `scm.repositories.selectionMode` back to `"multiple"` or remove it to resume.
 
 ### How resets and incremental updates work
 
 Once RepoFocus maps the open repositories, ordinary changes to pending work and toggling filtering off or on toggle only the repositories whose visibility changes.
 
-At initial mapping, when repositories are opened, closed, or replaced, on **RepoFocus: Refresh**, or during failure recovery, RepoFocus resets all repositories to visible by temporarily switching `scm.repositories.selectionMode` through `"single"` and back to `"multiple"`. VS Code writes that transition to workspace settings when they set the key (including `.vscode/settings.json` or a `.code-workspace` file), and otherwise to user settings (which can temporarily affect open Source Control views in other windows). If a window closes mid-reset, RepoFocus records the pending switch in extension state and finishes returning to `"multiple"` on the next activation.
+At initial mapping, when repositories are opened, closed, or replaced, on **RepoFocus: Refresh**, or during failure recovery, RepoFocus resets all repositories to visible by temporarily switching `scm.repositories.selectionMode` through `"single"` and back to `"multiple"`. VS Code writes that transition to workspace settings when they set the key (including `.vscode/settings.json` or a `.code-workspace` file), and otherwise to user settings (which can temporarily affect open Source Control views in other windows).
 
 Manual show/hide changes in Source Control's **Repositories** view are not exposed by VS Code's API, so RepoFocus does not observe them until the next **RepoFocus: Refresh** resets the view.
 
@@ -78,7 +78,7 @@ To reveal hidden repositories:
 
 ## Storage, reach, and privacy
 
-RepoFocus stores the workspace filtering preference in VS Code `workspaceState`, temporary reset flags in `workspaceState` or `globalState`, and `repofocus.alwaysShow` in ordinary VS Code settings. Logs write to the **RepoFocus** Output channel. RepoFocus creates no custom data directory, needs no API keys, performs no background network requests, and never checks for or installs updates.
+RepoFocus stores the workspace filtering preference in VS Code `workspaceState` and reads `repofocus.alwaysShow` from ordinary VS Code settings. Logs write to the **RepoFocus** Output channel. RepoFocus creates no custom data directory, needs no API keys, performs no background network requests, and never checks for or installs updates.
 
 RepoFocus reads repository metadata from VS Code's built-in Git extension and runs that extension's Git executable with read-only `git for-each-ref --format=%(refname) refs/stash` to detect stashes. It never reads stash contents, mutates Git repositories, fetches or pushes remotes, or executes workspace files.
 
@@ -95,7 +95,7 @@ npm ci
 npm run build
 ```
 
-This bundles the extension and worker into `dist/` and integration tests into `dist-tests/` (`npm run watch` rebuilds on edits without launching VS Code).
+This bundles the extension into `dist/` and integration tests into `dist-tests/` (`npm run watch` rebuilds on edits without launching VS Code).
 
 - `npm test` runs TypeScript typechecks (`tsconfig.json` and `tsconfig.test.json`) and unit tests.
 - `npm run test:integration` builds and runs Extension Host tests against temporary Git fixtures and isolated profiles (requires `git` on `PATH`; downloads VS Code `1.131.0` unless `VSCODE_EXECUTABLE_PATH` points to a local installation or `REPOFOCUS_INTEGRATION_VSCODE_VERSION=stable` resolves the latest stable VS Code release).

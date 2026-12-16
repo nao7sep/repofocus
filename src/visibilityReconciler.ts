@@ -26,14 +26,12 @@ export class VisibilityReconciler {
   private readonly hiddenCommands = new Set<string>();
   private state: 'active' | 'failed' | 'disposed' = 'active';
   private filteringEnabled = false;
-  private pendingToggles = 0;
   private onDesiredChange: (() => void) | undefined;
 
   constructor(private readonly options: VisibilityReconcilerOptions) {}
   get compatible(): boolean { return this.state === 'active'; }
   get enabled(): boolean { return this.compatible && this.filteringEnabled; }
   get hiddenRepositoryCount(): number { return this.hiddenCommands.size; }
-  get toggling(): boolean { return this.pendingToggles > 0; }
   private get disposed(): boolean { return this.state === 'disposed'; }
 
   onDidChangeDesiredVisibility(listener: () => void): void { this.onDesiredChange = listener; }
@@ -89,7 +87,6 @@ export class VisibilityReconciler {
     repositories: readonly GitRepository[],
     selected: GitRepository | undefined,
     signal: AbortSignal,
-    selectionTimeoutMilliseconds = DEFAULT_SELECTION_TIMEOUT_MILLISECONDS,
   ): Promise<void> {
     const visible = repositories.filter(repository => !this.enabled
       || this.actionability.get(repository.rootUri.toString())?.actionable !== false);
@@ -105,7 +102,7 @@ export class VisibilityReconciler {
         const mapping = this.mappings.get(repository.rootUri.toString())!;
         if (repository !== selected && !this.hiddenCommands.has(mapping.command)) await this.hide(mapping.command, signal);
       }
-      if (!await waitForSelectedRepository([selected], selectionTimeoutMilliseconds, signal)) {
+      if (!await waitForSelectedRepository([selected], DEFAULT_SELECTION_TIMEOUT_MILLISECONDS, signal)) {
         // Restoring the previously selected row is best-effort: never disable
         // filtering for the entire window if selection did not settle in time.
         this.options.onSelectionRestoreFailed?.(selected);
@@ -126,8 +123,13 @@ export class VisibilityReconciler {
     signal.throwIfAborted();
   }
 
-  failAllVisibleReset(error: unknown): void { this.fail(error); }
-  failCompatibility(error: unknown): void { this.fail(error); }
+  fail(error: unknown): void {
+    if (!this.compatible) return;
+    this.state = 'failed';
+    this.options.onError?.(error instanceof Error ? error : new Error(String(error), { cause: error }), {
+      strandedCommandCount: this.hiddenCommands.size,
+    });
+  }
   /**
    * Reveals every repository after a failure left native visibility unknown,
    * never by inverting the untrusted hide ledger. A failed reset is reported,
@@ -147,15 +149,7 @@ export class VisibilityReconciler {
   }
   dispose(): void { this.state = 'disposed'; this.onDesiredChange = undefined; }
 
-  private fail(error: unknown): void {
-    if (!this.compatible) return;
-    this.state = 'failed';
-    this.options.onError?.(error instanceof Error ? error : new Error(String(error), { cause: error }), {
-      strandedCommandCount: this.hiddenCommands.size,
-    });
-  }
   private async toggle(command: string, signal?: AbortSignal): Promise<void> {
-    this.pendingToggles += 1;
     try {
       await this.options.toggle(command);
     } catch (error) {
@@ -163,6 +157,6 @@ export class VisibilityReconciler {
       // remap rather than permanently disabling filtering for an obsolete command.
       if (!signal?.aborted) this.fail(error);
       throw error;
-    } finally { this.pendingToggles -= 1; }
+    }
   }
 }

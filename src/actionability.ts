@@ -43,32 +43,24 @@ export function classifyRepository(
   input: RepositoryActionabilityInput,
 ): RepositoryActionability {
   const reasons: ActionabilityReason[] = [];
-  const countErrors = [
-    invalidCount('mergeChanges', input.mergeChanges),
-    invalidCount('stagedChanges', input.stagedChanges),
-    invalidCount('unstagedChanges', input.unstagedChanges),
-    invalidCount('untrackedChanges', input.untrackedChanges),
-  ].filter((error): error is string => error !== undefined);
+  const errors: string[] = [];
 
   if (input.branch.kind === 'named' && input.branch.upstream === 'configured') {
     const aheadError = invalidCount('branch.ahead', input.branch.ahead);
-    if (aheadError) countErrors.push(aheadError);
+    if (aheadError) errors.push(aheadError);
     const behindError = invalidCount('branch.behind', input.branch.behind);
-    if (behindError) countErrors.push(behindError);
+    if (behindError) errors.push(behindError);
+  } else if (input.branch.kind === 'unknown' && input.branch.detail) {
+    errors.push(input.branch.detail);
   }
-
-  const errors = countErrors;
-  if (input.branch.kind === 'unknown') errors.push(input.branch.detail);
   for (const detail of errors) {
-    if (detail) reasons.push({ kind: 'error', detail });
+    reasons.push({ kind: 'error', detail });
   }
 
   if (input.mergeChanges > 0) reasons.push({ kind: 'conflicts', count: input.mergeChanges });
   if (input.stagedChanges > 0) reasons.push({ kind: 'staged', count: input.stagedChanges });
   if (input.unstagedChanges > 0) reasons.push({ kind: 'unstaged', count: input.unstagedChanges });
-  if (input.untrackedChanges > 0) {
-    reasons.push({ kind: 'untracked', count: input.untrackedChanges });
-  }
+  if (input.untrackedChanges > 0) reasons.push({ kind: 'untracked', count: input.untrackedChanges });
   if (input.hasStashes) reasons.push({ kind: 'stashes' });
   if (input.rebaseInProgress) reasons.push({ kind: 'rebase' });
   if (input.alwaysShow) reasons.push({ kind: 'always-show' });

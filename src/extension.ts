@@ -1,27 +1,22 @@
 import * as vscode from 'vscode';
-import { Worker } from 'node:worker_threads';
 import {
   classifyRepository,
   type RepositoryActionability,
-  type RepositoryActionabilityInput,
 } from './actionability';
-import { AlwaysShowMatcher, validateAlwaysShowPatterns } from './alwaysShowMatcher';
+import {
+  compileAlwaysShowConfiguration,
+  validateAlwaysShowPatterns,
+} from './alwaysShow';
 import { createDiagnostics } from './diagnostics';
 import { FilteringPreference, readStoredFilteringEnabled } from './filteringPreference';
 import type { GitApi, GitExtension, GitRepository } from './gitApi';
 import { GitRepositoryMonitor } from './gitRepositoryMonitor';
 import { Logger } from './logger';
-import {
-  finishInterruptedResets,
-  NativeVisibilityResetter,
-  type ResetRecord,
-  type SelectionModeTarget,
-} from './nativeVisibilityReset';
+import { NativeVisibilityResetter } from './nativeVisibilityReset';
 import { toActionabilityInput } from './repositoryStateAdapter';
 import { hasStashes } from './stashReader';
 import {
   compatibilityFailureActions,
-  describeAlwaysShowFailure,
   describeDiagnosticsCopied,
   describeFailure,
   describeInvalidAlwaysShow,
@@ -36,9 +31,7 @@ import { VisibilityReconciler } from './visibilityReconciler';
 
 const gitExtensionId = 'vscode.git';
 const filteringStateKey = 'repofocus.filteringEnabledByWorkspace';
-const resetRecordKey = 'repofocus.selectionModeResetInProgress';
 const selectionModeKey = 'repositories.selectionMode';
-const maxStashCheckConcurrency = 6;
 
 export interface RepoFocusExtensionApi {
   readonly git: GitApi;
@@ -89,28 +82,7 @@ async function start(
   const documentationUrl = typeof manifest.homepage === 'string' ? manifest.homepage : undefined;
   const translate: Translate = (message, ...args) => vscode.l10n.t(message, ...args);
 
-  let alwaysShow = readAlwaysShowConfiguration(logger, translate);
-  const loggedMatcherFailures = new WeakSet<Error>();
-  const alwaysShowMatcher = new AlwaysShowMatcher({
-    createWorker: () => new Worker(context.asAbsolutePath('dist/alwaysShowWorker.js')),
-    onConfigurationFailure: (error, phase) => {
-      const event = phase === 'match' ? 'always_show.match_failed' : 'always_show.prepare_failed';
-      const message = phase === 'match'
-        ? 'Matching alwaysShow patterns failed.'
-        : 'Preparing alwaysShow patterns failed.';
-      logger.warn(event, message, { alwaysShowPatterns: alwaysShow.patternCount }, error);
-      loggedMatcherFailures.add(error);
-      void vscode.window.showWarningMessage(describeAlwaysShowFailure(translate));
-    },
-    onUncompilablePatterns: patterns => {
-      logger.warn('always_show.compile_ignored', 'Some alwaysShow patterns could not be compiled; they are ignored.', {
-        patterns: patterns.map(({ pattern, message, diagnostic }) => ({ pattern, error: diagnostic ?? message })),
-      });
-      void vscode.window.showWarningMessage(describeUncompilablePatterns(patterns, translate));
-    },
-  });
-  alwaysShowMatcher.configure(alwaysShow);
-  context.subscriptions.push(alwaysShowMatcher);
+  let alwaysShow = loadAlwaysShowConfiguration(logger, translate);
   let compatibilityFailureReported = false;
 
   const reconciler = new VisibilityReconciler({
@@ -169,156 +141,75 @@ async function start(
   await vscode.commands.executeCommand('setContext', 'repofocus.compatible', true);
   await vscode.commands.executeCommand('setContext', 'repofocus.filteringEnabled', initialFilteringEnabled);
 
-  interface CachedGitEvaluation {
-    readonly input: RepositoryActionabilityInput;
-    readonly hasStashes: boolean;
-  }
   const evaluationLifetime = new AbortController();
   const pendingEvaluations = new Set<GitRepository>();
-  const activeEvaluations = new Set<GitRepository>();
-  const activeWorkers = new Set<Promise<void>>();
-  const cachedGitEvaluations = new Map<GitRepository, CachedGitEvaluation>();
+  let evaluationRun: Promise<void> | undefined;
+  let visibility!: VisibilityMappingCoordinator;
   context.subscriptions.push({
     dispose: () => {
       evaluationLifetime.abort();
       pendingEvaluations.clear();
-      cachedGitEvaluations.clear();
     },
   });
-  let evaluationDrain: Promise<void> | undefined;
-  let resolveEvaluationDrain: (() => void) | undefined;
-  let visibility!: VisibilityMappingCoordinator;
-  // Git's public state omits stashes. Run at most one check at a time per
-  // repository to coalesce change bursts, while bounding total git subprocess
-  // concurrency across repositories so large workspaces stay within settle.
-  const takeNextPendingRepository = (): GitRepository | undefined => {
-    for (const repository of pendingEvaluations) {
-      if (activeEvaluations.has(repository)) continue;
-      pendingEvaluations.delete(repository);
-      activeEvaluations.add(repository);
-      return repository;
-    }
-    return undefined;
-  };
-  const hasRunnableEvaluation = (): boolean => {
-    if (evaluationLifetime.signal.aborted) return false;
-    for (const repository of pendingEvaluations) {
-      if (!activeEvaluations.has(repository)) return true;
-    }
-    return false;
-  };
-  const runEvaluationWorker = async (): Promise<void> => {
-    while (!evaluationLifetime.signal.aborted) {
-      const next = takeNextPendingRepository();
-      if (!next) break;
-      try {
-        await evaluate(next);
-      } finally {
-        activeEvaluations.delete(next);
-      }
-    }
-  };
-  const scheduleEvaluationWorkers = (): void => {
-    if (evaluationLifetime.signal.aborted) return;
-    while (activeWorkers.size < maxStashCheckConcurrency && hasRunnableEvaluation()) {
-      if (!evaluationDrain) {
-        evaluationDrain = new Promise<void>(resolve => {
-          resolveEvaluationDrain = resolve;
-        });
-      }
-      const worker = runEvaluationWorker().finally(() => {
-        activeWorkers.delete(worker);
-        if (hasRunnableEvaluation()) scheduleEvaluationWorkers();
-        if (activeWorkers.size === 0) {
-          const resolve = resolveEvaluationDrain;
-          evaluationDrain = undefined;
-          resolveEvaluationDrain = undefined;
-          resolve?.();
-        }
-      });
-      activeWorkers.add(worker);
-    }
-  };
-  const evaluateRepository = (repository: GitRepository): void => {
-    if (evaluationLifetime.signal.aborted) return;
-    pendingEvaluations.add(repository);
-    scheduleEvaluationWorkers();
-  };
-  const waitForEvaluations = async (): Promise<void> => {
-    while (evaluationDrain) await evaluationDrain;
-  };
+
   const publishClassification = (
     repository: GitRepository,
     value: RepositoryActionability,
     evaluationError?: unknown,
-    matchingFailure?: Error,
   ): void => {
     if (evaluationLifetime.signal.aborted || monitor.getRepository(repository.rootUri.toString()) !== repository) return;
     const errorDetails = value.reasons.flatMap(reason => reason.kind === 'error' ? [reason.detail] : []);
-    const repeatedMatcherFailure = matchingFailure !== undefined
-      && loggedMatcherFailures.has(matchingFailure);
-    if (errorDetails.length > 0 && !repeatedMatcherFailure) {
+    if (errorDetails.length > 0) {
       logger.warn('repository.evaluation_failed', 'Repository evaluation failed; the repository stays visible.', {
         repository: repository.rootUri.fsPath,
         errors: errorDetails,
       }, evaluationError);
-      if (matchingFailure) loggedMatcherFailures.add(matchingFailure);
     }
     reconciler.setActionability(repository, value);
   };
-  const applyPatternAndClassify = (repository: GitRepository, gitEvaluation: CachedGitEvaluation): void => {
-    const key = repository.rootUri.toString();
-    if (evaluationLifetime.signal.aborted || monitor.getRepository(key) !== repository) return;
-    let value: RepositoryActionability;
-    let evaluationError: unknown;
-    let matchingFailure: Error | undefined;
-    try {
-      const patternResult = alwaysShowMatcher.evaluate(
-        key,
-        vscode.workspace.asRelativePath(repository.rootUri.fsPath),
-        () => {
-          // Combine the worker match with the latest cached Git+stash state
-          // instead of spawning a redundant git subprocess.
-          if (evaluationLifetime.signal.aborted || monitor.getRepository(key) !== repository) return;
-          const latest = cachedGitEvaluations.get(repository);
-          if (latest) applyPatternAndClassify(repository, latest);
-          else evaluateRepository(repository);
-        },
-      );
-      if (patternResult.kind === 'failed') {
-        matchingFailure = patternResult.error;
-        throw matchingFailure;
-      }
-      value = classifyRepository({
-        ...gitEvaluation.input,
-        hasStashes: gitEvaluation.hasStashes,
-        alwaysShow: patternResult.kind === 'matched' && patternResult.matches,
-      });
-      // Unknown matching is provisional visibility, not an evaluation failure.
-      if (patternResult.kind === 'pending') value = { ...value, actionable: true };
-    } catch (error) {
-      evaluationError = error;
-      const detail = error instanceof Error ? error.message : String(error);
-      value = { actionable: true, reasons: [{ kind: 'error', detail }] };
-    }
-    publishClassification(repository, value, evaluationError, matchingFailure);
-  };
+
   const evaluate = async (repository: GitRepository): Promise<void> => {
-    const key = repository.rootUri.toString();
-    if (evaluationLifetime.signal.aborted || monitor.getRepository(key) !== repository) return;
-    let gitEvaluation: CachedGitEvaluation;
+    if (evaluationLifetime.signal.aborted || monitor.getRepository(repository.rootUri.toString()) !== repository) return;
     try {
       const stashes = await hasStashes(git.git.path, repository.rootUri.fsPath, evaluationLifetime.signal);
-      if (evaluationLifetime.signal.aborted || monitor.getRepository(key) !== repository) return;
-      gitEvaluation = { input: toActionabilityInput(repository.state), hasStashes: stashes };
-      cachedGitEvaluations.set(repository, gitEvaluation);
+      const value = classifyRepository({
+        ...toActionabilityInput(repository.state),
+        hasStashes: stashes,
+        alwaysShow: alwaysShow.matches(vscode.workspace.asRelativePath(repository.rootUri.fsPath)),
+      });
+      publishClassification(repository, value);
     } catch (error) {
-      cachedGitEvaluations.delete(repository);
       const detail = error instanceof Error ? error.message : String(error);
       publishClassification(repository, { actionable: true, reasons: [{ kind: 'error', detail }] }, error);
-      return;
     }
-    applyPatternAndClassify(repository, gitEvaluation);
+  };
+
+  // Git's public state omits stashes. Drain evaluations serially through a
+  // coalescing set so rapid change bursts run at most one follow-up check.
+  const startEvaluations = (): void => {
+    if (evaluationRun || evaluationLifetime.signal.aborted || pendingEvaluations.size === 0) return;
+    evaluationRun = (async () => {
+      while (!evaluationLifetime.signal.aborted && pendingEvaluations.size > 0) {
+        const next = pendingEvaluations.values().next().value!;
+        pendingEvaluations.delete(next);
+        await evaluate(next);
+      }
+    })().finally(() => {
+      evaluationRun = undefined;
+      startEvaluations();
+    });
+  };
+  const evaluateRepository = (repository: GitRepository): void => {
+    if (evaluationLifetime.signal.aborted) return;
+    pendingEvaluations.add(repository);
+    startEvaluations();
+  };
+  const waitForEvaluations = async (): Promise<void> => {
+    while (evaluationRun) await evaluationRun;
+  };
+  const evaluateAll = async (): Promise<void> => {
+    for (const repository of monitor.repositories) evaluateRepository(repository);
+    await waitForEvaluations();
   };
 
   const monitor = new GitRepositoryMonitor(git, {
@@ -330,9 +221,7 @@ async function start(
       });
       visibility.requestRefresh();
     },
-    onRepositoryReplaced: repository => {
-      cachedGitEvaluations.delete(repository);
-      alwaysShowMatcher.forget(repository.rootUri.toString());
+    onRepositoryReplaced: () => {
       logger.info('repository.topology_changed', 'Git repository topology changed.', {
         change: 'replaced',
         repositoryCount: monitor.repositories.length,
@@ -342,8 +231,6 @@ async function start(
     onRepositoryChanged: evaluateRepository,
     onRepositoryClosed: repository => {
       pendingEvaluations.delete(repository);
-      cachedGitEvaluations.delete(repository);
-      alwaysShowMatcher.forget(repository.rootUri.toString());
       reconciler.removeRepository(repository);
       if (git.state !== 'initialized') return;
       logger.info('repository.topology_changed', 'Git repository topology changed.', {
@@ -382,24 +269,10 @@ async function start(
   });
   context.subscriptions.push(visibility);
 
-  // The workspace's state for a switch of the workspace's settings, which only
-  // a window of that workspace can find again; the state every window shares
-  // for a switch of the user's.
-  const resetRecordStore = (target: SelectionModeTarget): vscode.Memento =>
-    target === 'workspace' ? context.workspaceState : context.globalState;
-  const resetRecord: ResetRecord = {
-    has: target => resetRecordStore(target).get<unknown>(resetRecordKey) === true,
-    set: async (target, inProgress) => {
-      await resetRecordStore(target).update(resetRecordKey, inProgress ? true : undefined);
-    },
-  };
-  const inspectSelectionMode = () => vscode.workspace.getConfiguration('scm').inspect<string>(selectionModeKey);
   const nativeVisibilityResetter = new NativeVisibilityResetter({
     executeCommand: executeNativeCommand,
     getSelectionMode: () => vscode.workspace.getConfiguration('scm')
       .get<string>(selectionModeKey, 'multiple'),
-    getSelectionModeTarget: () => inspectSelectionMode()?.workspaceValue !== undefined ? 'workspace' : 'user',
-    resetRecord,
     onDidChangeSelectionMode: listener => vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration('scm.repositories.selectionMode')) listener();
     }),
@@ -410,28 +283,6 @@ async function start(
     },
   });
   context.subscriptions.push(nativeVisibilityResetter);
-  try {
-    const restored = await finishInterruptedResets({
-      resetRecord,
-      getTargetMode: target => {
-        const values = inspectSelectionMode();
-        return target === 'workspace' ? values?.workspaceValue : values?.globalValue;
-      },
-      // The value VS Code's own return to multiple writes to that target.
-      restoreMultiple: target => Promise.resolve(vscode.workspace.getConfiguration('scm').update(
-        selectionModeKey,
-        target === 'workspace' ? 'multiple' : undefined,
-        target === 'workspace' ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global,
-      )),
-    });
-    for (const target of restored) {
-      logger.info('visibility.reset_interrupted_restored', 'Finished an interrupted repository selection-mode reset.', { settings: target });
-    }
-  } catch (error) {
-    // The record stays, so the next activation tries again; meanwhile the
-    // single left behind keeps filtering off with its explanation.
-    logger.error('visibility.reset_interrupted_failed', 'Finishing an interrupted repository selection-mode reset failed.', error);
-  }
 
   monitor.start();
   context.subscriptions.push(git.onDidChangeState(state => {
@@ -442,18 +293,6 @@ async function start(
     if (state === 'initialized') visibility.requestRefresh();
   }));
   visibility.requestRefresh();
-
-  const evaluateAll = async (): Promise<void> => {
-    for (const repository of monitor.repositories) evaluateRepository(repository);
-    await waitForEvaluations();
-  };
-  const reclassifyAll = (): void => {
-    for (const repository of monitor.repositories) {
-      const cached = cachedGitEvaluations.get(repository);
-      if (cached) applyPatternAndClassify(repository, cached);
-      else evaluateRepository(repository);
-    }
-  };
 
   const buildDiagnostics = (): string => createDiagnostics({
     extensionVersion,
@@ -487,13 +326,11 @@ async function start(
   const waitForSettled = async (): Promise<void> => {
     for (;;) {
       await waitForEvaluations();
-      await alwaysShowMatcher.waitForIdle();
       await visibility.waitForIdle();
-      if (!evaluationDrain && (evaluationLifetime.signal.aborted || pendingEvaluations.size === 0)) break;
+      if (!evaluationRun && (evaluationLifetime.signal.aborted || pendingEvaluations.size === 0)) break;
     }
   };
 
-  let toggleRevision = 0;
   context.subscriptions.push(
     vscode.commands.registerCommand('repofocus.toggle', async () => {
       if (!reconciler.compatible && !filteringPreference.current) {
@@ -501,7 +338,6 @@ async function start(
         if (explanation) void vscode.window.showInformationMessage(explanation);
         return;
       }
-      const revision = ++toggleRevision;
       try {
         const { enabled, saveError, contextError } = await filteringPreference.toggle();
         logger.info('filtering.changed', 'Filtering preference changed.', { enabled });
@@ -510,40 +346,32 @@ async function start(
         }
         if (saveError !== undefined) {
           logger.error('filtering.save_failed', 'Saving the filtering preference failed.', saveError, { enabled });
+          void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError, translate));
         }
-        // A later request owns the result even if it returns to the same value.
-        if (revision !== toggleRevision) return;
-        if (saveError !== undefined) void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError, translate));
         await visibility.waitForIdle();
-        if (revision !== toggleRevision || !enabled || !reconciler.compatible) return;
+        if (!filteringPreference.current || !reconciler.compatible) return;
         const explanation = describeMappingState(visibility.mappingState, translate);
         if (explanation) void vscode.window.showInformationMessage(explanation);
       } catch (error) {
         logger.error('filtering.failed', 'Filtering change failed.', error);
-        if (revision !== toggleRevision) return;
         void vscode.window.showErrorMessage(describeFailure('toggle', error, translate));
       }
     }),
     vscode.commands.registerCommand('repofocus.refresh', async () => {
       logger.info('refresh.requested', 'Manual visibility refresh requested.');
-      visibility.prepareRefresh();
-      alwaysShow = readAlwaysShowConfiguration(logger, translate);
-      alwaysShowMatcher.configure(alwaysShow);
-      try {
-        await evaluateAll();
-        await alwaysShowMatcher.waitForIdle();
-      } finally {
-        visibility.refresh();
-      }
+      alwaysShow = loadAlwaysShowConfiguration(logger, translate);
+      await evaluateAll();
+      visibility.requestRefresh(false);
       await waitForSettled();
     }),
     vscode.commands.registerCommand('repofocus.copyDiagnostics', copyDiagnostics),
-    vscode.workspace.onDidChangeWorkspaceFolders(() => reclassifyAll()),
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      for (const repository of monitor.repositories) evaluateRepository(repository);
+    }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (!event.affectsConfiguration('repofocus.alwaysShow')) return;
-      alwaysShow = readAlwaysShowConfiguration(logger, translate);
-      alwaysShowMatcher.configure(alwaysShow);
-      reclassifyAll();
+      alwaysShow = loadAlwaysShowConfiguration(logger, translate);
+      for (const repository of monitor.repositories) evaluateRepository(repository);
       logger.info('always_show.changed', 'Always-show patterns changed.', {
         alwaysShowPatterns: alwaysShow.patternCount,
         valid: alwaysShow.valid,
@@ -570,16 +398,27 @@ async function start(
   };
 }
 
-function readAlwaysShowConfiguration(logger: Logger, translate: Translate) {
+function loadAlwaysShowConfiguration(logger: Logger, translate: Translate) {
   const value = vscode.workspace.getConfiguration('repofocus').get<unknown>('alwaysShow', []);
-  const configuration = validateAlwaysShowPatterns(value);
-  if (!configuration.valid) {
+  const parsed = validateAlwaysShowPatterns(value);
+  if (!parsed.valid) {
     logger.warn('always_show.invalid', 'The alwaysShow setting is invalid; it reads as its built-in empty list.', {
-      alwaysShowPatterns: configuration.patternCount,
+      alwaysShowPatterns: parsed.patternCount,
     });
     // The setting is edited in VS Code's own settings, which RepoFocus cannot
     // annotate, so the notice is the user's only sign it is being ignored.
     void vscode.window.showWarningMessage(describeInvalidAlwaysShow(translate));
   }
-  return configuration;
+  const compiled = compileAlwaysShowConfiguration(parsed.patterns);
+  if (compiled.uncompilable.length > 0) {
+    logger.warn('always_show.compile_ignored', 'Some alwaysShow patterns could not be compiled; they are ignored.', {
+      patterns: compiled.uncompilable.map(({ pattern, message, diagnostic }) => ({ pattern, error: diagnostic ?? message })),
+    });
+    void vscode.window.showWarningMessage(describeUncompilablePatterns(compiled.uncompilable, translate));
+  }
+  return {
+    patternCount: parsed.patternCount,
+    valid: parsed.valid,
+    matches: compiled.matches,
+  };
 }

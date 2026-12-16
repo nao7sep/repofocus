@@ -86,10 +86,6 @@ export function describeInvalidAlwaysShow(t: Translate = defaultTranslate): stri
   return t('RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.');
 }
 
-export function describeAlwaysShowFailure(t: Translate = defaultTranslate): string {
-  return t('RepoFocus couldn\'t check your always-show patterns. All repositories are visible. Run Refresh to try again.');
-}
-
 /** Compilation failed without establishing that the pattern itself is invalid. */
 export function describeUncompilablePatterns(
   patterns: readonly UncompilablePattern[],

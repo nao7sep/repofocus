@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EventLike } from '../src/gitApi';
 import {
-  finishInterruptedResets,
   NativeVisibilityResetter,
   resetNativeRepositoryVisibility,
   SelectionModeSingleError,
-  type ResetRecord,
-  type SelectionModeTarget,
 } from '../src/nativeVisibilityReset';
 import { selectionModeCommands } from '../src/visibilityCommandResolver';
 
@@ -26,22 +23,6 @@ function modeEvent(): {
   };
 }
 
-function memoryRecord(...initial: SelectionModeTarget[]) {
-  const recorded = new Set<SelectionModeTarget>(initial);
-  const resetRecord: ResetRecord = {
-    has: target => recorded.has(target),
-    set: vi.fn(async (target: SelectionModeTarget, inProgress: boolean) => {
-      if (inProgress) recorded.add(target);
-      else recorded.delete(target);
-    }),
-  };
-  return { recorded, resetRecord };
-}
-
-function recordOptions(target: SelectionModeTarget = 'user') {
-  return { getSelectionModeTarget: () => target, resetRecord: memoryRecord().resetRecord };
-}
-
 describe('resetNativeRepositoryVisibility', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -51,113 +32,18 @@ describe('resetNativeRepositoryVisibility', () => {
     vi.useRealTimers();
   });
 
-  it.each([-86400000, 86400000])('uses elapsed time across both configuration transitions despite a clock jump (%s)', async jump => {
+  it('never overwrites a single selection mode', async () => {
     const changed = modeEvent();
-    let mode = 'multiple';
-    const executeCommand = vi.fn(async (command: string) => {
-      const next = command === selectionModeCommands.single ? 'single' : 'multiple';
-      setTimeout(() => {
-        mode = next;
-        vi.setSystemTime(Date.now() + jump);
-        changed.fire();
-      }, 5);
-    });
-
-    const reset = resetNativeRepositoryVisibility({
-      executeCommand,
-      getSelectionMode: () => mode,
-      ...recordOptions(),
-      onDidChangeSelectionMode: changed.event,
-      timeoutMilliseconds: 100,
-    });
-
-    await vi.advanceTimersByTimeAsync(10);
-    await reset;
-    expect(executeCommand.mock.calls).toEqual([
-      [selectionModeCommands.single],
-      [selectionModeCommands.multiple],
-    ]);
-    expect(mode).toBe('multiple');
-    expect(changed.listenerCount()).toBe(0);
-  });
-
-  it('never overwrites a single someone chose', async () => {
-    const changed = modeEvent();
-    const executeCommand = vi.fn(async () => {});
-    const { recorded, resetRecord } = memoryRecord();
-
-    await expect(resetNativeRepositoryVisibility({
-      executeCommand,
-      getSelectionMode: () => 'single',
-      getSelectionModeTarget: () => 'user',
-      resetRecord,
-      onDidChangeSelectionMode: changed.event,
-    })).rejects.toBeInstanceOf(SelectionModeSingleError);
-
-    expect(executeCommand).not.toHaveBeenCalled();
-    expect(recorded.size).toBe(0);
-    expect(changed.listenerCount()).toBe(0);
-  });
-
-  it('completes a cut-short reset whose single its record still names', async () => {
-    const changed = modeEvent();
-    let mode = 'single';
-    const { recorded, resetRecord } = memoryRecord('workspace');
-    const executeCommand = vi.fn(async (command: string) => {
-      const next = command === selectionModeCommands.single ? 'single' : 'multiple';
-      if (next === mode) return;
-      mode = next;
-      changed.fire();
-    });
-
-    await resetNativeRepositoryVisibility({
-      executeCommand,
-      getSelectionMode: () => mode,
-      getSelectionModeTarget: () => 'workspace',
-      resetRecord,
-      onDidChangeSelectionMode: changed.event,
-    });
-
-    expect(mode).toBe('multiple');
-    expect(recorded.size).toBe(0);
-  });
-
-  it('never overwrites a single chosen in settings another target\'s record does not name', async () => {
-    const { resetRecord } = memoryRecord('user');
     const executeCommand = vi.fn(async () => {});
 
     await expect(resetNativeRepositoryVisibility({
       executeCommand,
       getSelectionMode: () => 'single',
-      getSelectionModeTarget: () => 'workspace',
-      resetRecord,
-      onDidChangeSelectionMode: modeEvent().event,
+      onDidChangeSelectionMode: changed.event,
     })).rejects.toBeInstanceOf(SelectionModeSingleError);
 
     expect(executeCommand).not.toHaveBeenCalled();
-  });
-
-  it.each(['user', 'workspace'] as const)('records the reset in the %s target from before its first write to after its last', async target => {
-    const changed = modeEvent();
-    let mode = 'multiple';
-    const { recorded, resetRecord } = memoryRecord();
-    const recordedAtWrites: SelectionModeTarget[][] = [];
-    const executeCommand = vi.fn(async (command: string) => {
-      recordedAtWrites.push([...recorded]);
-      mode = command === selectionModeCommands.single ? 'single' : 'multiple';
-      changed.fire();
-    });
-
-    await resetNativeRepositoryVisibility({
-      executeCommand,
-      getSelectionMode: () => mode,
-      getSelectionModeTarget: () => target,
-      resetRecord,
-      onDidChangeSelectionMode: changed.event,
-    });
-
-    expect(recordedAtWrites).toEqual([[target], [target]]);
-    expect(recorded.size).toBe(0);
+    expect(changed.listenerCount()).toBe(0);
   });
 
   it('fails within the bound when VS Code never reports the requested mode', async () => {
@@ -166,12 +52,10 @@ describe('resetNativeRepositoryVisibility', () => {
     const result = expect(resetNativeRepositoryVisibility({
       executeCommand: async () => {},
       getSelectionMode: () => 'multiple',
-      ...recordOptions(),
       onDidChangeSelectionMode: changed.event,
-      timeoutMilliseconds: 10,
     })).rejects.toThrow('did not settle repository selection mode "single"');
 
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(60_000);
     await result;
     expect(changed.listenerCount()).toBe(0);
   });
@@ -186,11 +70,9 @@ describe('resetNativeRepositoryVisibility', () => {
     const resetter = new NativeVisibilityResetter({
       executeCommand,
       getSelectionMode: () => mode,
-      ...recordOptions(),
       onDidChangeSelectionMode: changed.event,
       onForeignDeparture: () => {},
       onForeignReset: () => {},
-      timeoutMilliseconds: 100,
     });
 
     const first = resetter.reset();
@@ -211,26 +93,20 @@ describe('resetNativeRepositoryVisibility', () => {
       setTimeout(() => {
         mode = 'single';
         changed.fire();
-      }, 70);
+      }, 40_000);
     });
-    const { recorded, resetRecord } = memoryRecord();
     const reset = resetNativeRepositoryVisibility({
       executeCommand,
       getSelectionMode: () => mode,
-      getSelectionModeTarget: () => 'user',
-      resetRecord,
       onDidChangeSelectionMode: changed.event,
-      timeoutMilliseconds: 100,
     });
     const result = expect(reset).rejects.toThrow(
       'did not settle repository selection mode "multiple"',
     );
 
-    await vi.advanceTimersByTimeAsync(110);
+    await vi.advanceTimersByTimeAsync(60_000);
     await result;
     expect(executeCommand).toHaveBeenCalledTimes(2);
-    // Cut short with single in place, the reset stays recorded for the next activation.
-    expect([...recorded]).toEqual(['user']);
   });
 });
 
@@ -259,11 +135,9 @@ describe('reset command settlement', () => {
     const resetter = new NativeVisibilityResetter({
       executeCommand: execute,
       getSelectionMode: () => mode,
-      ...recordOptions(),
       onDidChangeSelectionMode: changed.event,
       onForeignDeparture,
       onForeignReset,
-      timeoutMilliseconds: 100,
     });
     cleanup.push(async () => {
       resetter.dispose();
@@ -274,7 +148,6 @@ describe('reset command settlement', () => {
       changed, execute, onForeignDeparture, onForeignReset, resetter,
       begin: () => {
         const reset = resetter.reset();
-        // Teardown still owns a failed assertion's pending reset and raw gates.
         promises.push(reset);
         void reset.catch(() => {});
         return reset;
@@ -331,7 +204,7 @@ describe('reset command settlement', () => {
   it('waits for its native command beyond the reset bound, which only observes settings', async () => {
     const fixture = heldCommands();
     const reset = fixture.begin();
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(fixture.execute).toHaveBeenCalledTimes(1);
 
     fixture.observe('single');
@@ -374,11 +247,9 @@ describe('NativeVisibilityResetter selection-mode observation', () => {
         changed.fire();
       },
       getSelectionMode: () => mode,
-      ...recordOptions(),
       onDidChangeSelectionMode: changed.event,
       onForeignDeparture,
       onForeignReset,
-      timeoutMilliseconds: 100,
     });
     const setForeignMode = (next: string): void => {
       mode = next;
@@ -425,74 +296,5 @@ describe('NativeVisibilityResetter selection-mode observation', () => {
     fixture.resetter.dispose();
 
     expect(fixture.changed.listenerCount()).toBe(0);
-  });
-});
-
-describe('finishInterruptedResets', () => {
-  function interrupted(modes: Partial<Record<SelectionModeTarget, string>>, ...recordedTargets: SelectionModeTarget[]) {
-    const record = memoryRecord(...recordedTargets);
-    const values = { ...modes };
-    const restoreMultiple = vi.fn(async (target: SelectionModeTarget) => {
-      values[target] = target === 'workspace' ? 'multiple' : undefined;
-    });
-    return {
-      ...record,
-      values,
-      restoreMultiple,
-      finish: () => finishInterruptedResets({
-        resetRecord: record.resetRecord,
-        getTargetMode: target => values[target],
-        restoreMultiple,
-      }),
-    };
-  }
-
-  it.each(['user', 'workspace'] as const)('returns a single its own reset left in the %s settings to multiple', async target => {
-    const fixture = interrupted({ [target]: 'single' }, target);
-
-    await expect(fixture.finish()).resolves.toEqual([target]);
-
-    expect(fixture.restoreMultiple.mock.calls).toEqual([[target]]);
-    expect(fixture.values[target]).toBe(target === 'workspace' ? 'multiple' : undefined);
-    expect(fixture.recorded.size).toBe(0);
-  });
-
-  it.each([
-    ['multiple', 'multiple'],
-    ['removed', undefined],
-  ])('clears a stale record without writing when the setting is %s', async (_case, mode) => {
-    const fixture = interrupted({ user: mode, workspace: mode }, 'user', 'workspace');
-
-    await expect(fixture.finish()).resolves.toEqual([]);
-
-    expect(fixture.restoreMultiple).not.toHaveBeenCalled();
-    expect(fixture.recorded.size).toBe(0);
-  });
-
-  it('leaves a single in settings no record names', async () => {
-    const fixture = interrupted({ user: 'single', workspace: 'single' }, 'user');
-
-    await fixture.finish();
-
-    expect(fixture.restoreMultiple.mock.calls).toEqual([['user']]);
-    expect(fixture.values.workspace).toBe('single');
-  });
-
-  it('writes nothing without a record', async () => {
-    const fixture = interrupted({ user: 'single' });
-
-    await expect(fixture.finish()).resolves.toEqual([]);
-
-    expect(fixture.restoreMultiple).not.toHaveBeenCalled();
-    expect(fixture.resetRecord.set).not.toHaveBeenCalled();
-  });
-
-  it('keeps the record when returning to multiple fails, so the next activation tries again', async () => {
-    const fixture = interrupted({ user: 'single' }, 'user');
-    fixture.restoreMultiple.mockRejectedValueOnce(new Error('settings.json has errors'));
-
-    await expect(fixture.finish()).rejects.toThrow('settings.json has errors');
-
-    expect([...fixture.recorded]).toEqual(['user']);
   });
 });

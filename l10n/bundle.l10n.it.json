@@ -11,7 +11,6 @@
   "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "Il filtro è attivo, ma VS Code non è riuscito a salvare la scelta. Potrebbe non essere mantenuta dopo aver ricaricato la finestra.",
   "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "Il filtro è disattivo, ma VS Code non è riuscito a salvare la scelta. Potrebbe non essere mantenuta dopo aver ricaricato la finestra.",
   "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "RepoFocus sta ignorando l'impostazione alwaysShow perché non è un elenco di pattern di testo.",
-  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "RepoFocus non è riuscito a verificare i pattern alwaysShow. Tutti i repository sono visibili. Esegui «Aggiorna» per riprovare.",
   "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "RepoFocus non è riuscito a compilare il pattern alwaysShow «{0}». Verrà ignorato.",
   "RepoFocus diagnostics copied to the clipboard.": "Diagnostica di RepoFocus copiata negli appunti.",
   "Copy Diagnostics": "Copia diagnostica",

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GitRepository } from '../src/gitApi';
 import {
+  DEFAULT_SELECTION_TIMEOUT_MILLISECONDS,
   mapVisibilityCommandsInOrder,
   VisibilityProbeError,
   waitForSelectedRepository,
@@ -71,10 +72,6 @@ function nativeWorld(
   };
 }
 
-const fastTimings = {
-  selectionTimeoutMilliseconds: 20,
-} as const;
-
 describe('mapVisibilityCommandsInOrder', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -82,21 +79,6 @@ describe('mapVisibilityCommandsInOrder', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it.each([-86400000, 86400000])('allows slow focus transfer despite a wall-clock jump (%s)', async jump => {
-    const names = ['alpha', 'beta'];
-    const world = nativeWorld(names, names, 'beta', 5_000);
-    const mapping = mapVisibilityCommandsInOrder(
-      world.repositories,
-      world.commands,
-      world.ledger,
-    );
-    const result = expect(mapping).resolves.toHaveLength(2);
-
-    vi.setSystemTime(Date.now() + jump);
-    await vi.advanceTimersByTimeAsync(5_000);
-    await result;
   });
 
   it.each([2, 3, 50])('maps %i repositories with exactly 3N - 3 bounded toggles', async count => {
@@ -107,7 +89,6 @@ describe('mapVisibilityCommandsInOrder', () => {
       world.repositories,
       world.commands,
       world.ledger,
-      fastTimings,
     );
 
     expect(mappings.map(mapping => mapping.command)).toEqual(world.commands);
@@ -124,7 +105,6 @@ describe('mapVisibilityCommandsInOrder', () => {
       world.repositories,
       world.commands,
       world.ledger,
-      fastTimings,
     );
 
     expect(mappings.map(mapping => mapping.repository.rootUri.toString())).toEqual(
@@ -150,10 +130,9 @@ describe('mapVisibilityCommandsInOrder', () => {
       world.repositories,
       world.commands,
       ledger,
-      fastTimings,
     )).rejects.toBeInstanceOf(VisibilityProbeError);
 
-    await vi.advanceTimersByTimeAsync(fastTimings.selectionTimeoutMilliseconds);
+    await vi.advanceTimersByTimeAsync(DEFAULT_SELECTION_TIMEOUT_MILLISECONDS);
     await result;
     expect(hideCount).toBe(3);
     expect(world.executed).toEqual([
@@ -171,7 +150,6 @@ describe('mapVisibilityCommandsInOrder', () => {
       world.repositories,
       world.commands.slice(0, 1),
       world.ledger,
-      fastTimings,
     )).rejects.toThrow('exactly one native visibility command');
     expect(world.executed).toEqual([]);
   });
@@ -188,17 +166,15 @@ describe('mapVisibilityCommandsInOrder', () => {
       none,
       ['toggle.scm0', 'toggle.scm1'],
       ledger,
-      fastTimings,
     )).rejects.toThrow('focus did not settle');
-    await vi.advanceTimersByTimeAsync(fastTimings.selectionTimeoutMilliseconds);
+    await vi.advanceTimersByTimeAsync(DEFAULT_SELECTION_TIMEOUT_MILLISECONDS);
     await noneResult;
     const bothResult = expect(mapVisibilityCommandsInOrder(
       both,
       ['toggle.scm0', 'toggle.scm1'],
       ledger,
-      fastTimings,
     )).rejects.toThrow('focus did not settle');
-    await vi.advanceTimersByTimeAsync(fastTimings.selectionTimeoutMilliseconds);
+    await vi.advanceTimersByTimeAsync(DEFAULT_SELECTION_TIMEOUT_MILLISECONDS);
     await bothResult;
     expect(ledger.hide).toHaveBeenCalledTimes(2);
   });
@@ -218,7 +194,6 @@ describe('mapVisibilityCommandsInOrder', () => {
       world.repositories,
       world.commands,
       ledger,
-      fastTimings,
       run.signal,
     )).rejects.toMatchObject({ name: 'AbortError' });
     expect(world.executed).toEqual(['hide:toggle.scm0']);

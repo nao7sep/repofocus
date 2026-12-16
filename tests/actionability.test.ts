@@ -109,8 +109,8 @@ describe('classifyRepository', () => {
   });
 
   it.each([
-    ['negative', { stagedChanges: -1 }],
-    ['fractional', { untrackedChanges: 0.5 }],
+    ['negative ahead', { branch: { kind: 'named', upstream: 'configured', ahead: -1, behind: 0 } }],
+    ['fractional behind', { branch: { kind: 'named', upstream: 'configured', ahead: 0, behind: 0.5 } }],
     ['missing ahead', { branch: { kind: 'named', upstream: 'configured', behind: 0 } }],
     ['missing behind', { branch: { kind: 'named', upstream: 'configured', ahead: 0 } }],
   ] as const)('keeps %s count data visible as an error', (_name, overrides) => {

@@ -11,7 +11,6 @@
   "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "筛选已开启，但 VS Code 无法保存该选择。重新加载窗口后可能不会保留。",
   "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "筛选已关闭，但 VS Code 无法保存该选择。重新加载窗口后可能不会保留。",
   "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "由于 alwaysShow 设置不是文本模式列表，RepoFocus 已忽略该设置。",
-  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "RepoFocus 无法检查你的 alwaysShow 模式，当前已显示所有存储库。请运行“刷新”以重试。",
   "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "RepoFocus 无法编译 alwaysShow 模式“{0}”，已忽略该模式。",
   "RepoFocus diagnostics copied to the clipboard.": "已将 RepoFocus 诊断信息复制到剪贴板。",
   "Copy Diagnostics": "复制诊断信息",

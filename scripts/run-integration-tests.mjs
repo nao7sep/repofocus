@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import https from 'node:https';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,65 +17,10 @@ if (!minimumVscodeVersion) {
   throw new Error(`engines.vscode must be a caret range such as ^MAJOR.MINOR.PATCH, not ${engines.vscode}.`);
 }
 const requestedVscodeVersion = process.env.REPOFOCUS_INTEGRATION_VSCODE_VERSION ?? minimumVscodeVersion;
-const stableResolveTimeoutMs = 15_000;
-
-function createProxyAgent(url) {
-  const proxyUrl =
-    process.env.npm_config_https_proxy
-    ?? process.env.npm_config_proxy
-    ?? process.env.HTTPS_PROXY
-    ?? process.env.https_proxy;
-  if (!proxyUrl || !url.startsWith('https:')) return undefined;
-  const rootRequire = createRequire(import.meta.url);
-  const testElectronRequire = createRequire(rootRequire.resolve('@vscode/test-electron/package.json'));
-  const { HttpsProxyAgent } = testElectronRequire('https-proxy-agent');
-  return new HttpsProxyAgent(proxyUrl);
+if (!vscodeExecutablePath && requestedVscodeVersion !== 'stable' && !/^\d+\.\d+\.\d+$/.test(requestedVscodeVersion)) {
+  throw new Error(`REPOFOCUS_INTEGRATION_VSCODE_VERSION must be "stable" or MAJOR.MINOR.PATCH, not "${requestedVscodeVersion}".`);
 }
-
-function fetchJsonWithTimeout(url, timeoutMs) {
-  return new Promise((resolvePromise, rejectPromise) => {
-    const agent = createProxyAgent(url);
-    const req = https.get(url, { agent, signal: AbortSignal.timeout(timeoutMs) }, response => {
-      if (response.statusCode !== 200) {
-        response.resume();
-        rejectPromise(new Error(`Failed to resolve latest stable VS Code version: HTTP ${response.statusCode}.`));
-        return;
-      }
-      const chunks = [];
-      response.on('data', chunk => chunks.push(chunk));
-      response.on('end', () => {
-        try {
-          resolvePromise(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-        } catch (error) {
-          rejectPromise(error);
-        }
-      });
-      response.on('error', rejectPromise);
-    });
-    req.on('error', rejectPromise);
-  });
-}
-
-async function resolveVscodeVersion(requested) {
-  if (requested !== 'stable') {
-    if (!/^\d+\.\d+\.\d+$/.test(requested)) {
-      throw new Error(`REPOFOCUS_INTEGRATION_VSCODE_VERSION must be "stable" or MAJOR.MINOR.PATCH, not "${requested}".`);
-    }
-    return requested;
-  }
-  const versions = await fetchJsonWithTimeout(
-    'https://update.code.visualstudio.com/api/releases/stable?released=true',
-    stableResolveTimeoutMs,
-  );
-  const latest = Array.isArray(versions) ? versions[0] : undefined;
-  if (typeof latest !== 'string' || !/^\d+\.\d+\.\d+$/.test(latest)) {
-    throw new Error(`Unexpected stable VS Code version payload: ${JSON.stringify(latest)}.`);
-  }
-  return latest;
-}
-// Resolve channels such as "stable" to an exact release here so @vscode/test-electron
-// cannot fall back silently to a cached minimum host on network errors.
-const vscodeVersion = vscodeExecutablePath ? undefined : await resolveVscodeVersion(requestedVscodeVersion);
+const vscodeVersion = vscodeExecutablePath ? undefined : requestedVscodeVersion;
 const hostTarget = vscodeExecutablePath ? 'explicit executable' : vscodeVersion;
 // VS Code puts a Unix socket in its profile. The macOS temp path already
 // uses much of the socket's path-length allowance.
@@ -165,7 +108,6 @@ try {
       REPOFOCUS_INTEGRATION_REMOTES: remoteRoot,
       REPOFOCUS_INTEGRATION_UPDATER: alphaUpdaterPath,
       REPOFOCUS_INTEGRATION_REPOSITORY_COUNT: String(repositoryCount),
-      REPOFOCUS_VISUAL_PAUSE_MS: process.env.REPOFOCUS_VISUAL_PAUSE_MS ?? '0',
     },
     launchArgs: [
       fixtureRoot,

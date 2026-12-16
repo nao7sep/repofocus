@@ -20,32 +20,6 @@ export function readStoredFilteringEnabled(stored: unknown): boolean {
 }
 
 /**
- * Writes the latest value of one host projection. At most one write is in
- * flight and the next waits for it to settle, so a slow write can never land
- * after a newer one.
- */
-class LatestValueWriter {
-  private latest = false;
-  private confirmed: boolean | undefined;
-  private chain: Promise<void> = Promise.resolve();
-
-  constructor(private readonly write: (value: boolean) => PromiseLike<void>) {}
-
-  request(value: boolean): Promise<void> {
-    this.latest = value;
-    const step = this.chain.then(async () => {
-      const value = this.latest;
-      if (value === this.confirmed) return;
-      this.confirmed = undefined;
-      await this.write(value);
-      this.confirmed = value;
-    });
-    this.chain = step.catch(() => undefined);
-    return step;
-  }
-}
-
-/**
  * Owns the user's filtering preference, the single authority for whether
  * RepoFocus filters. Native visibility follows it through the reconciler; the
  * stored value and the context key are projections. A projection that fails
@@ -54,13 +28,9 @@ class LatestValueWriter {
  */
 export class FilteringPreference {
   private value: boolean;
-  private readonly stored: LatestValueWriter;
-  private readonly context: LatestValueWriter;
 
   constructor(private readonly options: FilteringPreferenceOptions) {
     this.value = options.initialValue;
-    this.stored = new LatestValueWriter(options.persist);
-    this.context = new LatestValueWriter(options.publishContext);
   }
 
   get current(): boolean {
@@ -73,8 +43,8 @@ export class FilteringPreference {
     this.value = enabled;
     const [applied, saved, published] = await Promise.allSettled([
       Promise.resolve().then(() => this.options.apply()),
-      this.stored.request(enabled),
-      this.context.request(enabled),
+      Promise.resolve().then(() => this.options.persist(enabled)),
+      Promise.resolve().then(() => this.options.publishContext(enabled)),
     ]);
     if (applied.status === 'rejected') throw applied.reason;
     return {

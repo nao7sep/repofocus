@@ -1,3 +1,4 @@
+import { delay } from './delay';
 import type { DisposableLike, GitRepository } from './gitApi';
 import type { VisibilityMapping } from './visibilityCommandResolver';
 
@@ -11,10 +12,6 @@ export class VisibilityProbeError extends Error {
 export interface VisibilityProbeLedger {
   hide(command: string, signal?: AbortSignal): Promise<void>;
   reveal(command: string, signal?: AbortSignal): Promise<void>;
-}
-
-export interface VisibilityProbeTimings {
-  readonly selectionTimeoutMilliseconds?: number;
 }
 
 /**
@@ -50,43 +47,26 @@ export async function waitForSelectedRepository(
   if (immediate) return immediate;
   if (timeoutMilliseconds <= 0) return undefined;
 
+  const wait = new AbortController();
+  const combined = signal ? AbortSignal.any([signal, wait.signal]) : wait.signal;
   const subscriptions: DisposableLike[] = [];
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let abort: (() => void) | undefined;
+  let matched: GitRepository | undefined;
   try {
-    return await new Promise<GitRepository | undefined>((resolve, reject) => {
-      let settled = false;
-      const done = (selected: GitRepository | undefined) => {
-        if (settled) return;
-        settled = true;
-        resolve(selected);
-      };
-      const fail = (error: unknown) => {
-        if (settled) return;
-        settled = true;
-        reject(error);
-      };
-      abort = () => {
-        try {
-          signal?.throwIfAborted();
-        } catch (error) {
-          fail(error);
+    for (const repository of repositories) {
+      subscriptions.push(repository.ui.onDidChange(() => {
+        const selected = matchSelectedRepository(repositories, previousKey);
+        if (selected && !matched) {
+          matched = selected;
+          wait.abort();
         }
-      };
-      signal?.addEventListener('abort', abort, { once: true });
-      timer = setTimeout(() => done(undefined), timeoutMilliseconds);
-      for (const repository of repositories) {
-        if (settled) break;
-        subscriptions.push(repository.ui.onDidChange(() => {
-          const selected = matchSelectedRepository(repositories, previousKey);
-          if (selected) done(selected);
-        }));
-      }
-    });
+      }));
+    }
+    await delay(timeoutMilliseconds, combined).catch(() => {});
+    signal?.throwIfAborted();
+    return matched;
   } finally {
-    if (timer !== undefined) clearTimeout(timer);
+    wait.abort();
     for (const subscription of subscriptions) subscription.dispose();
-    if (abort) signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -103,19 +83,12 @@ export async function mapVisibilityCommandsInOrder(
   repositories: readonly GitRepository[],
   candidateCommands: readonly string[],
   ledger: VisibilityProbeLedger,
-  timings: VisibilityProbeTimings = {},
   signal?: AbortSignal,
 ): Promise<readonly VisibilityMapping[]> {
   if (repositories.length !== candidateCommands.length || repositories.length === 0) {
     throw new VisibilityProbeError(
       'Every Git repository must have exactly one native visibility command.',
     );
-  }
-
-  const selectionTimeoutMilliseconds = timings.selectionTimeoutMilliseconds
-    ?? DEFAULT_SELECTION_TIMEOUT_MILLISECONDS;
-  if (!Number.isSafeInteger(selectionTimeoutMilliseconds) || selectionTimeoutMilliseconds < 1) {
-    throw new Error('Selection timeout must be a positive safe integer.');
   }
 
   const mappings = new Array<VisibilityMapping>(repositories.length);
@@ -125,7 +98,7 @@ export async function mapVisibilityCommandsInOrder(
     signal?.throwIfAborted();
   }
 
-  let current = await waitForSelectedRepository(repositories, selectionTimeoutMilliseconds, signal);
+  let current = await waitForSelectedRepository(repositories, DEFAULT_SELECTION_TIMEOUT_MILLISECONDS, signal);
   if (!current) throw new VisibilityProbeError('Native repository focus did not settle.');
 
   const seenRepositories = new Set([current.rootUri.toString()]);
@@ -142,7 +115,7 @@ export async function mapVisibilityCommandsInOrder(
     signal?.throwIfAborted();
     const next = await waitForSelectedRepository(
       repositories,
-      selectionTimeoutMilliseconds,
+      DEFAULT_SELECTION_TIMEOUT_MILLISECONDS,
       signal,
       currentKey,
     );

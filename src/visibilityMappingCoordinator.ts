@@ -1,8 +1,6 @@
+import { delay } from './delay';
 import type { GitRepository } from './gitApi';
-import {
-  mapVisibilityCommandsInOrder,
-  type VisibilityProbeTimings,
-} from './visibilityBaseline';
+import { mapVisibilityCommandsInOrder } from './visibilityBaseline';
 import {
   discoverVisibilityCommands,
   OtherScmProvidersError,
@@ -30,46 +28,13 @@ export interface VisibilityMappingCoordinatorOptions {
   readonly reconciler: VisibilityReconciler;
   readonly onInitialized?: (event: VisibilityInitialization) => void;
   readonly onUnavailable?: (reason: VisibilityUnavailableReason) => void;
-  readonly probeTimings?: VisibilityProbeTimings;
-  readonly commandRetryAttempts?: number;
-  readonly commandRetryMilliseconds?: number;
-  readonly commandRetryTimeoutMilliseconds?: number;
-  readonly commandUnavailableRetryMilliseconds?: number;
-  readonly topologySettleMilliseconds?: number;
 }
 
 const minimumRepositoryCount = 2;
-const DEFAULT_COMMAND_REGISTRATION_TIMEOUT_MILLISECONDS = 5_000;
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, milliseconds));
-}
-
-/** A settle wait that resolves true when it elapses and false when it is cancelled. */
-class SettleWait {
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private finish: ((elapsed: boolean) => void) | undefined;
-
-  wait(milliseconds: number): Promise<boolean> {
-    this.cancel();
-    return new Promise(resolve => {
-      this.finish = resolve;
-      this.timer = setTimeout(() => this.end(true), milliseconds);
-    });
-  }
-
-  cancel(): void {
-    this.end(false);
-  }
-
-  private end(elapsed: boolean): void {
-    if (this.timer !== undefined) clearTimeout(this.timer);
-    const finish = this.finish;
-    this.timer = undefined;
-    this.finish = undefined;
-    finish?.(elapsed);
-  }
-}
+const topologySettleMilliseconds = 1_000;
+const commandRetryMilliseconds = 50;
+const commandRegistrationTimeoutMilliseconds = 5_000;
+const commandUnavailableRetryMilliseconds = 1_000;
 
 /**
  * The single owner of native visibility. Refresh and recovery requests are
@@ -82,17 +47,17 @@ class SettleWait {
  * through single and back, which every other window answers by re-showing its
  * own repositories, so it runs only without a baseline: at the first mapping,
  * on a topology change, on Refresh and as recovery from a failed application.
- * Another window's completed reset supplies an all-visible baseline directly
- * when no toggle is in flight. VS Code's toggle commands carry no desired state
- * and it reports no visibility, so a repository the user showed
- * or hid by hand is not seen: its next toggle inverts it until Refresh resets
- * the view. Incremental toggles avoid flashing every window on every change.
+ * Another window's completed reset supplies an all-visible baseline directly.
+ * VS Code's toggle commands carry no desired state and it reports no visibility,
+ * so a repository the user showed or hid by hand is not seen: its next toggle
+ * inverts it until Refresh resets the view. Incremental toggles avoid flashing
+ * every window on every change.
  */
 export class VisibilityMappingCoordinator {
   private refreshPending = false;
-  private refreshPreparing = false;
   private recoveryRequested = false;
   private runAbort: AbortController | undefined;
+  private settleAbort: AbortController | undefined;
   private requestedAt = 0;
   private run: Promise<void> | undefined;
   private disposed = false;
@@ -107,14 +72,13 @@ export class VisibilityMappingCoordinator {
    * since, so the pending refresh can map without a reset of its own.
    */
   private nativeAllVisible = false;
-  private readonly settle = new SettleWait();
   private unavailableReason: VisibilityUnavailableReason | undefined;
   private reportedReason: VisibilityUnavailableReason | undefined;
   private commandRegistrationRetry: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly options: VisibilityMappingCoordinatorOptions) {
     options.reconciler.onDidChangeDesiredVisibility(() => {
-      if (this.refreshPreparing || !this.shouldFilter()) return;
+      if (!this.shouldFilter()) return;
       if (this.hasBaseline) this.requestApplication();
       else if (this.applyingInitialBaseline) this.desiredChangeDuringInitialApply = true;
     });
@@ -130,32 +94,18 @@ export class VisibilityMappingCoordinator {
     return this.unavailableReason ?? 'idle';
   }
 
-  /**
-   * Captures selection and suspends incremental desired-visibility applications
-   * without invalidating `hasBaseline`, so callers refreshing upstream state
-   * avoid premature native toggles while still letting an explicit Toggle Off
-   * reveal hidden repositories incrementally if it arrives mid-refresh.
-   */
-  prepareRefresh(): void {
+  requestRefresh(settleTopology = true): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
     if (this.commandRegistrationRetry) {
       clearTimeout(this.commandRegistrationRetry);
       this.commandRegistrationRetry = undefined;
     }
-    this.refreshPreparing = true;
-    this.refreshPending = false;
     this.runAbort?.abort();
     if (!this.selectionCaptured) {
       this.savedSelection = this.options.getRepositories().find(repository => repository.ui.selected);
       this.selectionCaptured = true;
     }
-    this.settle.cancel();
-  }
-
-  requestRefresh(settleTopology = true): void {
-    if (this.disposed || !this.options.reconciler.compatible) return;
-    this.prepareRefresh();
-    this.refreshPreparing = false;
+    this.settleAbort?.abort();
     this.hasBaseline = false;
     this.nativeAllVisible = false;
     this.refreshPending = true;
@@ -168,20 +118,13 @@ export class VisibilityMappingCoordinator {
    * and back to multiple, and VS Code answers the return to multiple by
    * showing every repository here too. That is the state RepoFocus's own reset
    * produces, so mapping restarts from it without a reset that would in turn
-   * pass every other window through the same transition. A toggle still in
-   * flight may have landed after the transition, so it forces a real reset.
+   * pass every other window through the same transition.
    */
   acceptForeignReset(): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
-    const allVisible = !this.options.reconciler.toggling;
     this.requestRefresh();
-    if (!allVisible) return;
     this.options.reconciler.acceptAllVisible();
     this.nativeAllVisible = true;
-  }
-
-  refresh(): void {
-    this.requestRefresh(false);
   }
 
   /**
@@ -212,7 +155,7 @@ export class VisibilityMappingCoordinator {
     this.refreshPending = true;
     this.runAbort?.abort();
     this.requestedAt = -Infinity;
-    this.settle.cancel();
+    this.settleAbort?.abort();
     this.startDrain();
   }
 
@@ -224,7 +167,7 @@ export class VisibilityMappingCoordinator {
     if (this.disposed) return;
     this.disposed = true;
     this.runAbort?.abort();
-    this.settle.cancel();
+    this.settleAbort?.abort();
     if (this.commandRegistrationRetry) clearTimeout(this.commandRegistrationRetry);
     this.commandRegistrationRetry = undefined;
   }
@@ -238,6 +181,20 @@ export class VisibilityMappingCoordinator {
     return this.options.reconciler.compatible ? this.refreshPending : this.recoveryRequested;
   }
 
+  private async waitForSettle(milliseconds: number): Promise<boolean> {
+    this.settleAbort?.abort();
+    const controller = new AbortController();
+    this.settleAbort = controller;
+    try {
+      await delay(milliseconds, controller.signal);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (this.settleAbort === controller) this.settleAbort = undefined;
+    }
+  }
+
   private async drain(): Promise<void> {
     while (this.hasPendingWork()) {
       if (!this.options.reconciler.compatible) {
@@ -245,10 +202,9 @@ export class VisibilityMappingCoordinator {
         await this.options.reconciler.restoreOwned();
         continue;
       }
-      const settleMilliseconds = this.options.topologySettleMilliseconds ?? 1_000;
-      const remaining = settleMilliseconds - (performance.now() - this.requestedAt);
+      const remaining = topologySettleMilliseconds - (performance.now() - this.requestedAt);
       // A newer request cancels the wait and restarts it from its own time.
-      if (remaining > 0 && !await this.settle.wait(remaining)) continue;
+      if (remaining > 0 && !await this.waitForSettle(remaining)) continue;
       this.refreshPending = false;
       const run = new AbortController();
       this.runAbort = run;
@@ -274,14 +230,10 @@ export class VisibilityMappingCoordinator {
 
   private scheduleCommandRegistrationRetry(): void {
     if (this.commandRegistrationRetry || this.disposed) return;
-    const milliseconds = this.options.commandUnavailableRetryMilliseconds ?? 1_000;
-    if (!Number.isSafeInteger(milliseconds) || milliseconds < 1) {
-      throw new Error('Unavailable command retry delay must be a positive safe integer.');
-    }
     this.commandRegistrationRetry = setTimeout(() => {
       this.commandRegistrationRetry = undefined;
-      if (this.mappingState === 'awaiting-native-commands') this.requestRefresh();
-    }, milliseconds);
+      if (this.mappingState === 'awaiting-native-commands') this.requestRefresh(false);
+    }, commandUnavailableRetryMilliseconds);
   }
 
   private async refreshOnce(signal: AbortSignal): Promise<void> {
@@ -300,7 +252,7 @@ export class VisibilityMappingCoordinator {
         } catch (error) {
           if (this.disposed || signal.aborted) return;
           this.hasBaseline = false;
-          this.options.reconciler.failCompatibility(error);
+          this.options.reconciler.fail(error);
           await this.options.reconciler.restoreOwned();
           return;
         }
@@ -327,7 +279,7 @@ export class VisibilityMappingCoordinator {
     } catch (error) {
       if (error instanceof OtherScmProvidersError) {
         this.standDown('other-scm-providers', signal);
-      } else if (!signal.aborted) this.options.reconciler.failCompatibility(error);
+      } else if (!signal.aborted) this.options.reconciler.fail(error);
       return;
     }
     if (signal.aborted) return;
@@ -345,8 +297,7 @@ export class VisibilityMappingCoordinator {
         // selection that the reset moved without probing new providers, and
         // they make the all-visible state a baseline for the next On.
         if (this.options.reconciler.hasMappings(repositories, commands)) {
-          await this.options.reconciler.apply(repositories, this.savedSelection, signal,
-            this.options.probeTimings?.selectionTimeoutMilliseconds);
+          await this.options.reconciler.apply(repositories, this.savedSelection, signal);
           this.hasBaseline = true;
         }
         // Every repository is visible again, so later topology changes while
@@ -361,7 +312,7 @@ export class VisibilityMappingCoordinator {
       this.touched = true;
       if (!this.options.reconciler.hasMappings(repositories, commands)) {
         const mappings = await mapVisibilityCommandsInOrder(
-          repositories, commands, this.options.reconciler, this.options.probeTimings, signal,
+          repositories, commands, this.options.reconciler, signal,
         );
         if (signal.aborted) return;
         this.options.reconciler.setMappings(mappings);
@@ -371,8 +322,7 @@ export class VisibilityMappingCoordinator {
       this.applyingInitialBaseline = true;
       let changedDuringApply = false;
       try {
-        await this.options.reconciler.apply(repositories, this.savedSelection, signal,
-          this.options.probeTimings?.selectionTimeoutMilliseconds);
+        await this.options.reconciler.apply(repositories, this.savedSelection, signal);
       } finally {
         this.applyingInitialBaseline = false;
         changedDuringApply = this.desiredChangeDuringInitialApply;
@@ -390,7 +340,7 @@ export class VisibilityMappingCoordinator {
       if (this.disposed) return;
       if (this.options.reconciler.compatible) {
         if (signal.aborted) return;
-        this.options.reconciler.failCompatibility(error);
+        this.options.reconciler.fail(error);
       }
       // A failed toggle or focus probe left native visibility unknown; an
       // all-visible reset, never an inverted ledger, makes it known again.
@@ -426,7 +376,7 @@ export class VisibilityMappingCoordinator {
         return;
       }
       this.hasBaseline = false;
-      this.options.reconciler.failCompatibility(error);
+      this.options.reconciler.fail(error);
       await this.options.reconciler.restoreOwned();
     }
   }
@@ -446,7 +396,7 @@ export class VisibilityMappingCoordinator {
       }
       // Even an obsolete reset may have changed native visibility before
       // failing. Only the user's off request may retry an untrusted ledger.
-      if (!this.disposed) this.options.reconciler.failAllVisibleReset(error);
+      if (!this.disposed) this.options.reconciler.fail(error);
       return false;
     }
     if (this.disposed) return false;
@@ -458,21 +408,12 @@ export class VisibilityMappingCoordinator {
     repositoryCount: number,
     signal: AbortSignal,
   ): Promise<readonly string[] | undefined> {
-    const attempts = this.unavailableReason === 'awaiting-native-commands'
-      ? 1
-      : this.options.commandRetryAttempts ?? 100;
-    const retryMilliseconds = this.options.commandRetryMilliseconds ?? 50;
-    const timeoutMilliseconds = this.options.commandRetryTimeoutMilliseconds
-      ?? DEFAULT_COMMAND_REGISTRATION_TIMEOUT_MILLISECONDS;
-    if (!Number.isSafeInteger(timeoutMilliseconds) || timeoutMilliseconds < 1) {
-      throw new Error('Command registration timeout must be a positive safe integer.');
-    }
-    const deadline = performance.now() + timeoutMilliseconds;
+    const singleAttempt = this.unavailableReason === 'awaiting-native-commands';
+    const deadline = performance.now() + commandRegistrationTimeoutMilliseconds;
     let lastError: unknown;
     let registrationPending = true;
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
+    for (;;) {
       if (signal.aborted) return undefined;
-      if (deadline - performance.now() < 1) break;
       try {
         // Each read runs inside this drain turn, so reads never overlap and a
         // superseded run discards its own result below.
@@ -498,10 +439,13 @@ export class VisibilityMappingCoordinator {
       } catch (error) {
         lastError = error;
       }
-      if (attempt + 1 < attempts) {
-        const retryRemaining = deadline - performance.now();
-        if (retryRemaining < 1) break;
-        await delay(Math.min(retryMilliseconds, retryRemaining));
+      if (singleAttempt) break;
+      const retryRemaining = deadline - performance.now();
+      if (retryRemaining < 1) break;
+      try {
+        await delay(Math.min(commandRetryMilliseconds, retryRemaining), signal);
+      } catch {
+        return undefined;
       }
     }
     if (registrationPending) return undefined;

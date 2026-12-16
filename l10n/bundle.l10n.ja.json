@@ -11,7 +11,6 @@
   "Filtering is on, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "フィルタリングをオンにしましたが、VS Code がその選択を保存できませんでした。ウィンドウを再読み込みすると元に戻る場合があります。",
   "Filtering is off, but VS Code couldn't save that choice. It may not be remembered after you reload the window.": "フィルタリングをオフにしましたが、VS Code がその選択を保存できませんでした。ウィンドウを再読み込みすると元に戻る場合があります。",
   "RepoFocus is ignoring the alwaysShow setting because it is not a list of text patterns.": "alwaysShow の設定が文字列パターンのリストではないため、RepoFocus はこの設定を無視しています。",
-  "RepoFocus couldn't check your always-show patterns. All repositories are visible. Run Refresh to try again.": "alwaysShow パターンを評価できなかったため、すべてのリポジトリを表示しています。「最新の情報に更新」を実行してやり直してください。",
   "RepoFocus couldn't compile the alwaysShow pattern \"{0}\". It is being ignored.": "alwaysShow パターン「{0}」をコンパイルできなかったため無視しています。",
   "RepoFocus diagnostics copied to the clipboard.": "RepoFocus の診断情報をクリップボードにコピーしました。",
   "Copy Diagnostics": "診断情報をコピー",
