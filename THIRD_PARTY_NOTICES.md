@@ -2,7 +2,7 @@
 
 RepoFocus is licensed under the [MIT License](LICENSE).
 
-The packaged VSIX extension bundles the following runtime dependencies into `dist/alwaysShowWorker.js`:
+The packaged VSIX extension bundles the following runtime dependencies into `dist/extension.js`:
 
 | Package | Version | License | Upstream |
 |---|---|---|---|

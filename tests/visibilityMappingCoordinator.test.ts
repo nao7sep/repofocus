@@ -587,6 +587,50 @@ describe('VisibilityMappingCoordinator', () => {
     expect(f.resetNativeVisibility).toHaveBeenCalledTimes(2);
   });
 
+  it('resets for itself when a toggle was in flight across a foreign return to multiple', async () => {
+    let release: (() => void) | undefined;
+    let markHeld!: () => void;
+    const held = new Promise<void>(resolve => { markHeld = resolve; });
+    const f = coordinatorFixture(['alpha', 'beta'], {
+      toggle: async command => {
+        if (release === undefined) {
+          await new Promise<void>(resolve => { release = resolve; markHeld(); });
+        }
+        await f.native.execute(command);
+      },
+    });
+
+    f.coordinator.requestRefresh(false);
+    await held;
+    expect(f.reconciler.toggling).toBe(true);
+    f.coordinator.acceptForeignReset();
+    release?.();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await f.coordinator.waitForIdle();
+
+    expect(f.resetNativeVisibility).toHaveBeenCalledTimes(2);
+    expect(f.coordinator.baselineEstablished).toBe(true);
+    expect(f.native.visible.size).toBe(0);
+  });
+
+  it('suppresses incremental toggles between prepareRefresh and requestRefresh', async () => {
+    const f = coordinatorFixture(['alpha', 'beta', 'gamma']);
+    await settleRefresh(f.coordinator);
+    f.execute.mockClear();
+    f.resetNativeVisibility.mockClear();
+
+    f.coordinator.prepareRefresh();
+    f.reconciler.setActionability(f.native.repositories[1], { actionable: true, reasons: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    await f.coordinator.waitForIdle();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.resetNativeVisibility).not.toHaveBeenCalled();
+
+    await settleRefresh(f.coordinator);
+    expect(f.resetNativeVisibility).toHaveBeenCalledOnce();
+    expect(f.native.visible).toEqual(new Set(['beta']));
+  });
+
   it('ends a pending settle wait and clears its timer when disposed', async () => {
     const f = coordinatorFixture(['alpha', 'beta'], { markClean: false });
 

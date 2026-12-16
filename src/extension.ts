@@ -346,7 +346,9 @@ async function start(
         }
         if (saveError !== undefined) {
           logger.error('filtering.save_failed', 'Saving the filtering preference failed.', saveError, { enabled });
-          void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError, translate));
+          if (enabled === filteringPreference.current) {
+            void vscode.window.showWarningMessage(describeUnsavedFiltering(enabled, saveError, translate));
+          }
         }
         await visibility.waitForIdle();
         if (!filteringPreference.current || !reconciler.compatible) return;
@@ -359,9 +361,13 @@ async function start(
     }),
     vscode.commands.registerCommand('repofocus.refresh', async () => {
       logger.info('refresh.requested', 'Manual visibility refresh requested.');
+      visibility.prepareRefresh();
       alwaysShow = loadAlwaysShowConfiguration(logger, translate);
-      await evaluateAll();
-      visibility.requestRefresh(false);
+      try {
+        await evaluateAll();
+      } finally {
+        visibility.requestRefresh(false);
+      }
       await waitForSettled();
     }),
     vscode.commands.registerCommand('repofocus.copyDiagnostics', copyDiagnostics),

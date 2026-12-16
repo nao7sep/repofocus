@@ -49,7 +49,7 @@
   "main": "./dist/extension.js",
   "l10n": "./l10n",
   "files": [
-    "dist/*.js",
+    "dist/extension.js",
     "l10n/*.json",
     "package.nls.json",
     "package.nls.*.json",

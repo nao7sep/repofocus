@@ -55,6 +55,7 @@ const commandUnavailableRetryMilliseconds = 1_000;
  */
 export class VisibilityMappingCoordinator {
   private refreshPending = false;
+  private refreshPreparing = false;
   private recoveryRequested = false;
   private runAbort: AbortController | undefined;
   private settleAbort: AbortController | undefined;
@@ -78,7 +79,7 @@ export class VisibilityMappingCoordinator {
 
   constructor(private readonly options: VisibilityMappingCoordinatorOptions) {
     options.reconciler.onDidChangeDesiredVisibility(() => {
-      if (!this.shouldFilter()) return;
+      if (this.refreshPreparing || !this.shouldFilter()) return;
       if (this.hasBaseline) this.requestApplication();
       else if (this.applyingInitialBaseline) this.desiredChangeDuringInitialApply = true;
     });
@@ -94,18 +95,32 @@ export class VisibilityMappingCoordinator {
     return this.unavailableReason ?? 'idle';
   }
 
-  requestRefresh(settleTopology = true): void {
+  /**
+   * Captures selection and pauses incremental desired-visibility applications
+   * without invalidating `hasBaseline`, so callers refreshing upstream state
+   * avoid premature native toggles while still letting an explicit Toggle Off
+   * reveal hidden repositories incrementally if it arrives mid-refresh.
+   */
+  prepareRefresh(): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
     if (this.commandRegistrationRetry) {
       clearTimeout(this.commandRegistrationRetry);
       this.commandRegistrationRetry = undefined;
     }
+    this.refreshPreparing = true;
+    this.refreshPending = false;
     this.runAbort?.abort();
     if (!this.selectionCaptured) {
       this.savedSelection = this.options.getRepositories().find(repository => repository.ui.selected);
       this.selectionCaptured = true;
     }
     this.settleAbort?.abort();
+  }
+
+  requestRefresh(settleTopology = true): void {
+    if (this.disposed || !this.options.reconciler.compatible) return;
+    this.prepareRefresh();
+    this.refreshPreparing = false;
     this.hasBaseline = false;
     this.nativeAllVisible = false;
     this.refreshPending = true;
@@ -118,11 +133,14 @@ export class VisibilityMappingCoordinator {
    * and back to multiple, and VS Code answers the return to multiple by
    * showing every repository here too. That is the state RepoFocus's own reset
    * produces, so mapping restarts from it without a reset that would in turn
-   * pass every other window through the same transition.
+   * pass every other window through the same transition. A toggle still in
+   * flight may have landed after the transition, so it forces a real reset.
    */
   acceptForeignReset(): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
+    const allVisible = !this.options.reconciler.toggling;
     this.requestRefresh();
+    if (!allVisible) return;
     this.options.reconciler.acceptAllVisible();
     this.nativeAllVisible = true;
   }

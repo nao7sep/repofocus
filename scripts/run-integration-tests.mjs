@@ -17,10 +17,30 @@ if (!minimumVscodeVersion) {
   throw new Error(`engines.vscode must be a caret range such as ^MAJOR.MINOR.PATCH, not ${engines.vscode}.`);
 }
 const requestedVscodeVersion = process.env.REPOFOCUS_INTEGRATION_VSCODE_VERSION ?? minimumVscodeVersion;
-if (!vscodeExecutablePath && requestedVscodeVersion !== 'stable' && !/^\d+\.\d+\.\d+$/.test(requestedVscodeVersion)) {
-  throw new Error(`REPOFOCUS_INTEGRATION_VSCODE_VERSION must be "stable" or MAJOR.MINOR.PATCH, not "${requestedVscodeVersion}".`);
+
+async function resolveVscodeVersion(requested) {
+  if (requested !== 'stable') {
+    if (!/^\d+\.\d+\.\d+$/.test(requested)) {
+      throw new Error(`REPOFOCUS_INTEGRATION_VSCODE_VERSION must be "stable" or MAJOR.MINOR.PATCH, not "${requested}".`);
+    }
+    return requested;
+  }
+  const response = await fetch(
+    'https://update.code.visualstudio.com/api/releases/stable?released=true',
+    { signal: AbortSignal.timeout(15_000) },
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to resolve latest stable VS Code version: HTTP ${response.status}.`);
+  }
+  const versions = await response.json();
+  const latest = Array.isArray(versions) ? versions[0] : undefined;
+  if (typeof latest !== 'string' || !/^\d+\.\d+\.\d+$/.test(latest)) {
+    throw new Error(`Unexpected stable VS Code version payload: ${JSON.stringify(latest)}.`);
+  }
+  return latest;
 }
-const vscodeVersion = vscodeExecutablePath ? undefined : requestedVscodeVersion;
+// Resolve "stable" to an exact release so @vscode/test-electron cannot fall back silently to a cached host.
+const vscodeVersion = vscodeExecutablePath ? undefined : await resolveVscodeVersion(requestedVscodeVersion);
 const hostTarget = vscodeExecutablePath ? 'explicit executable' : vscodeVersion;
 // VS Code puts a Unix socket in its profile. The macOS temp path already
 // uses much of the socket's path-length allowance.

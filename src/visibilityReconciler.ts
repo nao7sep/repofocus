@@ -26,12 +26,14 @@ export class VisibilityReconciler {
   private readonly hiddenCommands = new Set<string>();
   private state: 'active' | 'failed' | 'disposed' = 'active';
   private filteringEnabled = false;
+  private pendingToggles = 0;
   private onDesiredChange: (() => void) | undefined;
 
   constructor(private readonly options: VisibilityReconcilerOptions) {}
   get compatible(): boolean { return this.state === 'active'; }
   get enabled(): boolean { return this.compatible && this.filteringEnabled; }
   get hiddenRepositoryCount(): number { return this.hiddenCommands.size; }
+  get toggling(): boolean { return this.pendingToggles > 0; }
   private get disposed(): boolean { return this.state === 'disposed'; }
 
   onDidChangeDesiredVisibility(listener: () => void): void { this.onDesiredChange = listener; }
@@ -150,6 +152,7 @@ export class VisibilityReconciler {
   dispose(): void { this.state = 'disposed'; this.onDesiredChange = undefined; }
 
   private async toggle(command: string, signal?: AbortSignal): Promise<void> {
+    this.pendingToggles += 1;
     try {
       await this.options.toggle(command);
     } catch (error) {
@@ -157,6 +160,8 @@ export class VisibilityReconciler {
       // remap rather than permanently disabling filtering for an obsolete command.
       if (!signal?.aborted) this.fail(error);
       throw error;
+    } finally {
+      this.pendingToggles -= 1;
     }
   }
 }

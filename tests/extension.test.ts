@@ -209,7 +209,8 @@ async function activateFixture({
   } as unknown as ExtensionContext;
   const { activate } = await import('../src/extension');
   runtime = await activate(context);
-  return { names, visible, repositories, toggles, commands, changeListeners };
+  const setSelected = (name: string | undefined) => { selected = name; };
+  return { names, visible, repositories, toggles, commands, changeListeners, setSelected };
 }
 
 async function settleInitial(): Promise<void> {
@@ -327,6 +328,59 @@ it('awaits stash reads on repofocus.refresh and still lets mid-refresh Toggle Of
   releaseRefresh();
   await refreshed;
   expect(visible).toEqual(new Set(['alpha', 'beta']));
+});
+
+it('captures selection and suppresses premature incremental toggles while repofocus.refresh evaluates stashes', async () => {
+  vi.useFakeTimers();
+  host.stashPaths.add('/alpha');
+  const { visible, repositories, commands, setSelected } = await activateFixture({
+    names: ['alpha', 'beta', 'gamma'],
+  });
+  await settleInitial();
+  expect(visible).toEqual(new Set(['alpha']));
+
+  visible.add('beta');
+  setSelected('beta');
+  host.stashPaths.add('/beta');
+  commands.length = 0;
+
+  let releaseRefresh!: () => void;
+  const refreshGate = new Promise<void>(resolve => { releaseRefresh = resolve; });
+  host.readStashes = async (_signal, path) => {
+    await refreshGate;
+    return host.stashPaths.has(path);
+  };
+  const refreshed = host.handlers.get('repofocus.refresh')!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(commands).toEqual([]);
+
+  releaseRefresh();
+  await refreshed;
+  expect(commands[0]).toBe(selectionModeCommands.single);
+  expect(visible).toEqual(new Set(['alpha', 'beta']));
+  expect(repositories[1].ui.selected).toBe(true);
+});
+
+it('suppresses a superseded failed-save warning after a newer toggle changes the preference', async () => {
+  vi.useFakeTimers();
+  await activateFixture();
+  await settleInitial();
+  let failFirstSave!: (error: Error) => void;
+  let saves = 0;
+  host.saveStoredValue = async () => {
+    saves += 1;
+    if (saves === 1) return new Promise<void>((_, reject) => { failFirstSave = reject; });
+  };
+
+  const toggle = host.handlers.get('repofocus.toggle')!;
+  const first = toggle();
+  await vi.advanceTimersByTimeAsync(0);
+  const second = toggle();
+  failFirstSave(new Error('first save failed'));
+  await Promise.all([first, second]);
+
+  expect(runtime!.isFilteringEnabled()).toBe(true);
+  expect(host.warnings).toEqual([]);
 });
 
 it('keeps a toggle that VS Code cannot save and warns with masked detail', async () => {
