@@ -862,6 +862,25 @@ describe('VisibilityMappingCoordinator', () => {
     expect(f.resetNativeVisibility).toHaveBeenCalledTimes(2);
   });
 
+  it('suppresses incremental toggles between prepareRefresh and refresh', async () => {
+    const f = coordinatorFixture(['alpha', 'beta', 'gamma']);
+    f.coordinator.requestRefresh(); await f.coordinator.waitForIdle();
+    f.execute.mockClear();
+    f.resetNativeVisibility.mockClear();
+
+    f.coordinator.prepareRefresh();
+    f.reconciler.setActionability(f.native.repositories[1], { actionable: true, reasons: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    await f.coordinator.waitForIdle();
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(f.resetNativeVisibility).not.toHaveBeenCalled();
+
+    f.coordinator.refresh();
+    await f.coordinator.waitForIdle();
+    expect(f.resetNativeVisibility).toHaveBeenCalledOnce();
+    expect(f.native.visible).toEqual(new Set(['beta']));
+  });
+
   it('recovers with an all-visible reset when an incremental toggle fails', async () => {
     const native = nativeRepositories(['alpha', 'beta']);
     const execute = vi.fn(native.execute);

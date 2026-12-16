@@ -31,6 +31,8 @@ export type AlwaysShowResult =
   | { readonly kind: 'matched'; readonly matches: boolean }
   | { readonly kind: 'failed'; readonly error: Error };
 
+export type AlwaysShowFailurePhase = 'prepare' | 'match';
+
 export interface AlwaysShowWorkerPort {
   postMessage(request: AlwaysShowWorkerRequest): void;
   on(event: 'message', listener: (response: AlwaysShowWorkerResponse) => void): unknown;
@@ -82,7 +84,7 @@ export class AlwaysShowMatcher {
     readonly createWorker: () => AlwaysShowWorkerPort;
     readonly startupTimeoutMilliseconds?: number;
     readonly matchTimeoutMilliseconds?: number;
-    readonly onConfigurationFailure?: (error: Error) => void;
+    readonly onConfigurationFailure?: (error: Error, phase: AlwaysShowFailurePhase) => void;
     readonly onUncompilablePatterns?: (patterns: readonly UncompilablePattern[]) => void;
   }) {}
 
@@ -105,9 +107,6 @@ export class AlwaysShowMatcher {
   private isHealthy(): boolean {
     if (this.generationFailure || this.terminationFailure) return false;
     if (this.configuration.patterns.length > 0 && !this.worker && !this.compilePending) return false;
-    for (const record of this.records.values()) {
-      if (record.result.kind === 'failed') return false;
-    }
     return true;
   }
 
@@ -168,7 +167,7 @@ export class AlwaysShowMatcher {
         await this.ensureWorker(generation);
       } catch (error) {
         if (error instanceof MatchingInterrupted) continue;
-        await this.failGeneration(error, generation);
+        await this.failGeneration(error, generation, 'prepare');
         continue;
       }
       if (!record || key === undefined) continue;
@@ -183,22 +182,25 @@ export class AlwaysShowMatcher {
           this.publish(record, { kind: 'matched', matches: response.matches });
         }
       } catch (error) {
-        if (error instanceof MatchingInterrupted) {
-          await this.stopWorker();
-          continue;
-        }
-        await this.failGeneration(error, generation);
+        await this.stopWorker();
+        if (error instanceof MatchingInterrupted) continue;
+        if (record.generation !== this.generation || this.records.get(key) !== record || this.disposed) continue;
+        await this.failGeneration(error, generation, 'match');
       }
     }
   }
 
-  private async failGeneration(error: unknown, generation: number): Promise<void> {
+  private async failGeneration(
+    error: unknown,
+    generation: number,
+    phase: AlwaysShowFailurePhase,
+  ): Promise<void> {
     await this.stopWorker();
     if (generation !== this.generation || this.disposed) return;
     this.compilePending = false;
     this.generationFailure = this.asError(error);
     this.queued.clear();
-    this.options.onConfigurationFailure?.(this.generationFailure);
+    this.options.onConfigurationFailure?.(this.generationFailure, phase);
     // A failure during setup, replacement, or matching can follow earlier
     // matches; the whole generation must now stay visible without respawning.
     for (const affected of this.records.values()) {
@@ -242,8 +244,9 @@ export class AlwaysShowMatcher {
       this.options.startupTimeoutMilliseconds ?? 5_000,
     );
     if (response.kind !== 'ready') throw new Error('Unexpected always-show configuration response.');
-    // A worker replaced after a match timeout recompiles the same generation;
-    // only the generation's first compilation reports.
+    // A worker replaced after an unexpected idle worker exit (or a discarded
+    // failure for a forgotten repository) recompiles the same generation; only
+    // the generation's first compilation reports.
     if (!this.compilePending) return;
     this.compilePending = false;
     if (response.uncompilable.length > 0) this.options.onUncompilablePatterns?.(response.uncompilable);

@@ -153,7 +153,7 @@ describe('AlwaysShowMatcher ownership', () => {
     exited(1);
     await owner.waitForIdle();
     expect(workers).toHaveLength(1);
-    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(AlwaysShowTimeoutError));
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(AlwaysShowTimeoutError), 'match');
     const error = failed.mock.calls[0][0];
     expect(cleanChanged).toHaveBeenCalledOnce();
     expect(slowChanged).toHaveBeenCalledOnce();
@@ -164,6 +164,61 @@ describe('AlwaysShowMatcher ownership', () => {
     expect(owner.evaluate('later', '/work/later', vi.fn())).toEqual({ kind: 'failed', error });
     expect(workers).toHaveLength(1);
   });
+
+  it.each(['before-timeout', 'during-stop'] as const)(
+    'does not poison remaining repositories when a forgotten repository times out (%s)',
+    async timing => {
+      vi.useFakeTimers();
+      const failed = vi.fn();
+      const workers: FakeWorker[] = [];
+      const owner = new AlwaysShowMatcher({
+        createWorker: () => {
+          const worker = new FakeWorker();
+          workers.push(worker);
+          return worker;
+        },
+        matchTimeoutMilliseconds: 100,
+        onConfigurationFailure: failed,
+      });
+      owners.push(owner);
+      owner.configure(validateAlwaysShowPatterns(['other*']));
+
+      const cleanChanged = vi.fn();
+      owner.evaluate('clean', '/work/clean', cleanChanged);
+      await vi.advanceTimersByTimeAsync(0);
+      workers[0].emit('message', { kind: 'match', matches: false });
+      await owner.waitForIdle();
+      cleanChanged.mockClear();
+
+      const slowChanged = vi.fn();
+      const otherChanged = vi.fn();
+      owner.evaluate('slow', '/work/slow', slowChanged);
+      owner.evaluate('other', '/work/other', otherChanged);
+      await vi.advanceTimersByTimeAsync(0);
+
+      let exited!: (code: number) => void;
+      workers[0].terminate.mockImplementation(() => new Promise(resolve => { exited = resolve; }));
+      if (timing === 'before-timeout') owner.forget('slow');
+
+      await vi.advanceTimersByTimeAsync(100);
+      expect(workers[0].terminate).toHaveBeenCalledOnce();
+      if (timing === 'during-stop') owner.forget('slow');
+
+      exited(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(failed).not.toHaveBeenCalled();
+      expect(workers).toHaveLength(2);
+      workers[1].emit('message', { kind: 'match', matches: true });
+      await owner.waitForIdle();
+
+      expect(failed).not.toHaveBeenCalled();
+      expect(slowChanged).not.toHaveBeenCalled();
+      expect(cleanChanged).not.toHaveBeenCalled();
+      expect(otherChanged).toHaveBeenCalledOnce();
+      expect(owner.evaluate('clean', '/work/clean', cleanChanged)).toEqual({ kind: 'matched', matches: false });
+      expect(owner.evaluate('other', '/work/other', otherChanged)).toEqual({ kind: 'matched', matches: true });
+    },
+  );
 
   it('trips generation failure once when matching returns a worker failure across multiple repositories', async () => {
     vi.useFakeTimers();
@@ -195,6 +250,7 @@ describe('AlwaysShowMatcher ownership', () => {
     expect(workers[0].terminate).toHaveBeenCalledOnce();
     expect(failed).toHaveBeenCalledOnce();
     expect(failed.mock.calls[0][0]).toMatchObject({ name: 'RangeError', message: 'stack overflow' });
+    expect(failed.mock.calls[0][1]).toBe('match');
     for (const changed of callbacks) expect(changed).toHaveBeenCalledOnce();
     expect(owner.evaluate('two', '/work/two', vi.fn())).toEqual({
       kind: 'failed',
@@ -229,7 +285,7 @@ describe('AlwaysShowMatcher ownership', () => {
     await vi.advanceTimersByTimeAsync(1);
     await owner.waitForIdle();
     expect(worker.terminate).toHaveBeenCalledOnce();
-    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(AlwaysShowTimeoutError));
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.any(AlwaysShowTimeoutError), 'prepare');
     expect(owner.evaluate('one', 'repo', vi.fn())).toEqual({ kind: 'failed', error: failed.mock.calls[0][0] });
   });
 
@@ -254,7 +310,7 @@ describe('AlwaysShowMatcher ownership', () => {
     owner.evaluate('next', 'next', vi.fn());
     await vi.advanceTimersByTimeAsync(0);
     await owner.waitForIdle();
-    expect(failed).toHaveBeenCalledExactlyOnceWith(failure);
+    expect(failed).toHaveBeenCalledExactlyOnceWith(failure, 'prepare');
     expect(changed).toHaveBeenCalledOnce();
     expect(owner.evaluate('clean', 'clean', changed)).toEqual({ kind: 'failed', error: failure });
   });

@@ -93,8 +93,12 @@ async function start(
   const loggedMatcherFailures = new WeakSet<Error>();
   const alwaysShowMatcher = new AlwaysShowMatcher({
     createWorker: () => new Worker(context.asAbsolutePath('dist/alwaysShowWorker.js')),
-    onConfigurationFailure: error => {
-      logger.warn('always_show.prepare_failed', 'Preparing alwaysShow patterns failed.', { alwaysShowPatterns: alwaysShow.patternCount }, error);
+    onConfigurationFailure: (error, phase) => {
+      const event = phase === 'match' ? 'always_show.match_failed' : 'always_show.prepare_failed';
+      const message = phase === 'match'
+        ? 'Matching alwaysShow patterns failed.'
+        : 'Preparing alwaysShow patterns failed.';
+      logger.warn(event, message, { alwaysShowPatterns: alwaysShow.patternCount }, error);
       loggedMatcherFailures.add(error);
       void vscode.window.showWarningMessage(describeAlwaysShowFailure(translate));
     },
@@ -492,7 +496,7 @@ async function start(
   let toggleRevision = 0;
   context.subscriptions.push(
     vscode.commands.registerCommand('repofocus.toggle', async () => {
-      if (!reconciler.compatible) {
+      if (!reconciler.compatible && !filteringPreference.current) {
         const explanation = describeMappingState(visibility.mappingState, translate);
         if (explanation) void vscode.window.showInformationMessage(explanation);
         return;
@@ -522,11 +526,15 @@ async function start(
     }),
     vscode.commands.registerCommand('repofocus.refresh', async () => {
       logger.info('refresh.requested', 'Manual visibility refresh requested.');
+      visibility.prepareRefresh();
       alwaysShow = readAlwaysShowConfiguration(logger, translate);
       alwaysShowMatcher.configure(alwaysShow);
-      await evaluateAll();
-      await alwaysShowMatcher.waitForIdle();
-      visibility.refresh();
+      try {
+        await evaluateAll();
+        await alwaysShowMatcher.waitForIdle();
+      } finally {
+        visibility.refresh();
+      }
       await waitForSettled();
     }),
     vscode.commands.registerCommand('repofocus.copyDiagnostics', copyDiagnostics),

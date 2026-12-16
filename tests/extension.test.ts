@@ -277,7 +277,8 @@ async function activateFixture({
       openListeners.forEach(listener => listener(repository));
     }
   };
-  return { names, visible, repositories, toggles, commands, changeListeners, discoverRepositories };
+  const setSelected = (name: string | undefined) => { selected = name; };
+  return { names, visible, repositories, toggles, commands, changeListeners, discoverRepositories, setSelected };
 }
 
 it('shows stash-only repositories and hides them after their last stash is removed', async () => {
@@ -450,6 +451,42 @@ it('runs stash checks with bounded concurrency within the settle window and awai
   await refreshed;
   expect(visible).toEqual(new Set(['repo-0']));
   expect(commands.filter(command => command === selectionModeCommands.single)).toHaveLength(1);
+});
+
+it('captures selection and suppresses premature incremental toggles while repofocus.refresh evaluates stashes', async () => {
+  vi.useFakeTimers();
+  host.stashPaths.add('/alpha');
+  const { visible, repositories, commands, setSelected } = await activateFixture({
+    names: ['alpha', 'beta', 'gamma'],
+  });
+  await vi.advanceTimersByTimeAsync(1_000);
+  await runtime!.waitForSettled();
+  expect(visible).toEqual(new Set(['alpha']));
+
+  // Simulate manually revealing and selecting beta outside RepoFocus's ledger,
+  // then adding an external stash to beta before running Refresh.
+  visible.add('beta');
+  setSelected('beta');
+  host.stashPaths.add('/beta');
+  commands.length = 0;
+
+  let releaseRefreshStashes!: () => void;
+  const refreshGate = new Promise<void>(resolve => { releaseRefreshStashes = resolve; });
+  host.readStashes = async (_signal, path) => {
+    await refreshGate;
+    return host.stashPaths.has(path);
+  };
+  const refreshed = host.handlers.get('repofocus.refresh')!();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(commands).toEqual([]);
+
+  releaseRefreshStashes();
+  await refreshed;
+
+  // No incremental toggle may run before the all-visible reset; selection of beta is preserved.
+  expect(commands[0]).toBe(selectionModeCommands.single);
+  expect(visible).toEqual(new Set(['alpha', 'beta']));
+  expect(repositories[1].ui.selected).toBe(true);
 });
 
 it('issues no host command and leaves no timer once stopped', async () => {
@@ -665,9 +702,15 @@ it('shows no stale unavailability explanation when repofocus.toggle enables filt
   expect(visible.size).toBe(0);
 });
 
-it('guards repofocus.toggle against incompatible state and hides it from the Command Palette', async () => {
+it('allows repofocus.toggle off for all-visible recovery when incompatible, and refuses toggling back on', async () => {
   vi.useFakeTimers();
-  await activateFixture();
+  const { visible, repositories, commands, changeListeners } = await activateFixture();
+  await vi.advanceTimersByTimeAsync(1_000);
+  await runtime!.waitForSettled();
+  expect(visible.size).toBe(0);
+  expect(repositories.every(repository => runtime!.isHiddenByRepoFocus(repository))).toBe(true);
+
+  const healthyExecute = host.execute;
   host.execute = async (command, ...args) => {
     if (command === 'setContext') {
       host.contextWrites.push([args[0] as string, args[1]]);
@@ -675,19 +718,38 @@ it('guards repofocus.toggle against incompatible state and hides it from the Com
     }
     throw new Error('native unavailable');
   };
-  await vi.advanceTimersByTimeAsync(1_000);
+  host.stashPaths.add('/alpha');
+  changeListeners[0].forEach(listener => listener());
   await runtime!.waitForSettled();
   expect(host.contextWrites).toContainEqual(['repofocus.compatible', false]);
+  expect(visible.size).toBe(0);
 
-  let saveCalls = 0;
-  host.saveStoredValue = async () => { saveCalls += 1; };
+  // Restore native commands and toggle filtering OFF to retry the all-visible recovery reset.
+  host.execute = healthyExecute;
+  commands.length = 0;
   host.contextWrites = [];
   host.infos = [];
 
   await host.handlers.get('repofocus.toggle')!();
-  expect(runtime!.isFilteringEnabled()).toBe(true);
+  expect(runtime!.isFilteringEnabled()).toBe(false);
+  expect(host.contextWrites).toContainEqual(['repofocus.filteringEnabled', false]);
+  expect(commands).toEqual([selectionModeCommands.single, selectionModeCommands.multiple]);
+  expect(visible).toEqual(new Set(['alpha', 'beta']));
+  expect(repositories.every(repository => !runtime!.isHiddenByRepoFocus(repository))).toBe(true);
+  expect(host.infos).toEqual([]);
+
+  // While incompatible and already OFF, toggling back ON is refused with an explanation.
+  let saveCalls = 0;
+  host.saveStoredValue = async () => { saveCalls += 1; };
+  commands.length = 0;
+  host.contextWrites = [];
+  host.infos = [];
+
+  await host.handlers.get('repofocus.toggle')!();
+  expect(runtime!.isFilteringEnabled()).toBe(false);
   expect(saveCalls).toBe(0);
   expect(host.contextWrites).toEqual([]);
+  expect(commands).toEqual([]);
   expect(host.infos).toEqual([describeMappingState('incompatible')]);
 
   const manifest = JSON.parse(
@@ -695,7 +757,7 @@ it('guards repofocus.toggle against incompatible state and hides it from the Com
   ) as { contributes: { menus: { commandPalette?: { command: string; when?: string }[] } } };
   expect(manifest.contributes.menus.commandPalette).toContainEqual({
     command: 'repofocus.toggle',
-    when: 'repofocus.compatible',
+    when: 'repofocus.compatible || repofocus.filteringEnabled',
   });
 });
 
@@ -867,6 +929,7 @@ describe('alwaysShow setting notices', () => {
       await runtime!.waitForSettled();
       expect(host.warnings).toEqual([notice]);
       expect(host.logs.filter(line => line.includes(unavailableWorkerPath))).toHaveLength(1);
+      expect(host.logs.filter(line => line.includes('always_show.prepare_failed'))).toHaveLength(1);
 
       const refresh = host.handlers.get('repofocus.refresh')!;
       await refresh();
@@ -947,7 +1010,9 @@ describe('alwaysShow setting notices', () => {
       await runtime!.waitForSettled();
 
       expect(host.warnings).toEqual([describeAlwaysShowFailure()]);
-      expect(host.logs.filter(line => line.includes('always_show.prepare_failed'))).toHaveLength(1);
+      expect(host.logs.filter(line => line.includes('always_show.match_failed'))).toHaveLength(1);
+      expect(host.logs.filter(line => line.includes('Matching alwaysShow patterns failed.'))).toHaveLength(1);
+      expect(host.logs.filter(line => line.includes('always_show.prepare_failed'))).toHaveLength(0);
       expect(host.logs.filter(line => line.includes('repository.evaluation_failed'))).toHaveLength(0);
       expect(readFileSync(spawnLogPath, 'utf8').trim().split('\n')).toHaveLength(1);
       expect(visible.size).toBe(5);

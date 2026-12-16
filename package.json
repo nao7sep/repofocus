@@ -93,7 +93,7 @@
       "commandPalette": [
         {
           "command": "repofocus.toggle",
-          "when": "repofocus.compatible"
+          "when": "repofocus.compatible || repofocus.filteringEnabled"
         }
       ],
       "view/title": [

@@ -129,15 +129,19 @@ export class VisibilityMappingCoordinator {
     return this.unavailableReason ?? 'idle';
   }
 
-  requestRefresh(settleTopology = true): void {
+  /**
+   * Captures selection and invalidates the current baseline without starting a
+   * drain yet, so callers refreshing upstream state can finish evaluating
+   * before the reset and fresh baseline apply run.
+   */
+  prepareRefresh(): void {
     if (this.disposed || !this.options.reconciler.compatible) return;
     if (this.commandRegistrationRetry) {
       clearTimeout(this.commandRegistrationRetry);
       this.commandRegistrationRetry = undefined;
     }
-    this.refreshPending = true;
+    this.refreshPending = false;
     this.runAbort?.abort();
-    this.requestedAt = settleTopology ? performance.now() : -Infinity;
     if (!this.selectionCaptured) {
       this.savedSelection = this.options.getRepositories().find(repository => repository.ui.selected);
       this.selectionCaptured = true;
@@ -145,6 +149,13 @@ export class VisibilityMappingCoordinator {
     this.hasBaseline = false;
     this.nativeAllVisible = false;
     this.settle.cancel();
+  }
+
+  requestRefresh(settleTopology = true): void {
+    if (this.disposed || !this.options.reconciler.compatible) return;
+    this.prepareRefresh();
+    this.refreshPending = true;
+    this.requestedAt = settleTopology ? performance.now() : -Infinity;
     this.startDrain();
   }
 
