@@ -1,5 +1,5 @@
 {
-  "description": "Muestra solo los repositorios de Git que requieren atención en la vista Control de código fuente de VS Code.",
+  "description": "Extensión de VS Code que muestra solo los repositorios de Git que requieren atención en la vista Control de código fuente.",
   "command.toggle.title": "Alternar filtrado",
   "command.refresh.title": "Actualizar",
   "command.copyDiagnostics.title": "Copiar diagnóstico",

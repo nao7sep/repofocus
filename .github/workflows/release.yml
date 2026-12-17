@@ -121,7 +121,7 @@ jobs:
           body: |
             **RepoFocus ${{ github.ref_name }}**
 
-            Show only the Git repositories that need attention in VS Code's Source Control view.
+            VS Code extension that shows only the Git repositories needing attention in the Source Control view.
 
             **Install from this release**: download the `.vsix`, then run
             `code --install-extension ${{ steps.package.outputs.file }}` — or use

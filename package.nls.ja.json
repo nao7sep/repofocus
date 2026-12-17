@@ -1,5 +1,5 @@
 {
-  "description": "VS Code のソース管理ビューで、対応が必要な Git リポジトリだけを表示します。",
+  "description": "VS Code のソース管理ビューで、対応が必要な Git リポジトリだけを表示する拡張機能です。",
   "command.toggle.title": "フィルタリングの切り替え",
   "command.refresh.title": "最新の情報に更新",
   "command.copyDiagnostics.title": "診断情報をコピー",

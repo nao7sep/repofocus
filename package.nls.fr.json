@@ -1,5 +1,5 @@
 {
-  "description": "Affiche uniquement les dépôts Git qui nécessitent votre attention dans la vue Contrôle de code source de VS Code.",
+  "description": "Extension VS Code affichant uniquement les dépôts Git qui nécessitent votre attention dans la vue Contrôle de code source.",
   "command.toggle.title": "Activer/désactiver le filtrage",
   "command.refresh.title": "Actualiser",
   "command.copyDiagnostics.title": "Copier les diagnostics",

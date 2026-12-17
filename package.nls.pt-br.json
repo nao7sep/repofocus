@@ -1,5 +1,5 @@
 {
-  "description": "Mostra na exibição Controle do Código-Fonte do VS Code apenas os repositórios Git que precisam de atenção.",
+  "description": "Extensão do VS Code que mostra na exibição Controle do Código-Fonte apenas os repositórios Git que precisam de atenção.",
   "command.toggle.title": "Alternar filtragem",
   "command.refresh.title": "Atualizar",
   "command.copyDiagnostics.title": "Copiar diagnóstico",

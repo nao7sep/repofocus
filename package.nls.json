@@ -1,5 +1,5 @@
 {
-  "description": "Show only the Git repositories that need attention in VS Code's Source Control view.",
+  "description": "VS Code extension that shows only the Git repositories needing attention in the Source Control view.",
   "command.toggle.title": "Toggle Filtering",
   "command.refresh.title": "Refresh",
   "command.copyDiagnostics.title": "Copy Diagnostics",

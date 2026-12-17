@@ -1,5 +1,5 @@
 {
-  "description": "在 VS Code 的“源代码管理”视图中仅显示需要关注的 Git 存储库。",
+  "description": "在 VS Code 的“源代码管理”视图中仅显示需要关注的 Git 存储库的扩展。",
   "command.toggle.title": "切换筛选",
   "command.refresh.title": "刷新",
   "command.copyDiagnostics.title": "复制诊断信息",

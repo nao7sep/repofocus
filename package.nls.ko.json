@@ -1,5 +1,5 @@
 {
-  "description": "VS Code의 소스 제어 보기에서 확인이 필요한 Git 리포지토리만 표시합니다.",
+  "description": "VS Code의 소스 제어 보기에서 확인이 필요한 Git 리포지토리만 표시하는 확장 프로그램입니다.",
   "command.toggle.title": "필터링 전환",
   "command.refresh.title": "새로 고침",
   "command.copyDiagnostics.title": "진단 정보 복사",

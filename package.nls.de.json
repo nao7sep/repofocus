@@ -1,5 +1,5 @@
 {
-  "description": "Zeigt in der Ansicht „Quellcodeverwaltung“ von VS Code nur Git-Repositorys an, die Aufmerksamkeit erfordern.",
+  "description": "VS Code-Erweiterung, die in der Ansicht „Quellcodeverwaltung“ nur Git-Repositorys anzeigt, die Aufmerksamkeit erfordern.",
   "command.toggle.title": "Filterung umschalten",
   "command.refresh.title": "Aktualisieren",
   "command.copyDiagnostics.title": "Diagnosedaten kopieren",
