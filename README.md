@@ -1,7 +1,5 @@
 # RepoFocus
 
-[日本語](README.ja.md)
-
 VS Code extension that shows only the Git repositories needing attention in the Source Control view. Clean repositories stay hidden while remaining open in VS Code's built-in Git extension.
 
 ![VS Code's Source Control view with filtering off showing eight Git repositories alongside the same view with RepoFocus on showing only the three repositories with pending work: ferry-timetable (unstaged edit), harbor-api (unpushed commit), and pier-map (saved stash).](images/source-control.png)
