@@ -27,7 +27,12 @@ function serializeError(error: unknown, seen = new Set<unknown>()): unknown {
 }
 
 function maskLogValue(key: string, value: unknown): unknown {
-  if (credentialField.test(key)) return '[REDACTED]';
+  if (credentialField.test(key)) {
+    const scheme = typeof value === 'string' && /^(?:authorization|proxy-authorization)$/i.test(key)
+      ? /^(Bearer|Basic)\s+/i.exec(value)
+      : null;
+    return scheme ? `${scheme[1]} [REDACTED]` : '[REDACTED]';
+  }
   if (value instanceof Error) return serializeError(value);
   return typeof value === 'string' ? maskCredentials(value) : value;
 }

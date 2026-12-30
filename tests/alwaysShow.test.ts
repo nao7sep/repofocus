@@ -108,7 +108,7 @@ describe('matchesAlwaysShow', () => {
     const tooLong = 'x'.repeat(64 * 1024 + 1);
     const configuration = compileAlwaysShowConfiguration([tooLong, 'repofocus']);
 
-    expect(configuration.uncompilable).toEqual([{ pattern: tooLong, message: expect.any(String), diagnostic: expect.any(TypeError) }]);
+    expect(configuration.uncompilable).toEqual([{ pattern: tooLong, error: expect.any(TypeError) }]);
     expect(configuration.matches('repofocus')).toBe(true);
     expect(compileAlwaysShowConfiguration(['repofocus']).uncompilable).toEqual([]);
   });

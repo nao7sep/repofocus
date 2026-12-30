@@ -91,9 +91,9 @@ export function describeUncompilablePatterns(
   patterns: readonly UncompilablePattern[],
   t: Translate = defaultTranslate,
 ): string {
-  return patterns.map(({ pattern, message }) => withFailureDetail(
+  return patterns.map(({ pattern, error }) => withFailureDetail(
     t('RepoFocus couldn\'t compile the alwaysShow pattern "{0}". It is being ignored.', maskCredentials(pattern)),
-    message,
+    error,
   )).join('\n\n');
 }
 

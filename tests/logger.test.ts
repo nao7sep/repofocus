@@ -69,12 +69,19 @@ describe('Logger', () => {
 
   it('masks credential fields inside data without changing their structure', () => {
     const { lines, logger } = capture();
-    logger.warn('probe.fields', 'Field probe', { token: 'secret value', nested: { PASSWORD: 'kept' } });
+    logger.warn('probe.fields', 'Field probe', {
+      token: 'secret value',
+      authorization: 'Bearer planted-secret',
+      'Proxy-Authorization': 'Basic planted-secret',
+      nested: { PASSWORD: 'kept' },
+    });
 
     expect(JSON.parse(lines[0] ?? '')).toMatchObject({
       event: 'probe.fields',
       data: {
         token: '[REDACTED]',
+        authorization: 'Bearer [REDACTED]',
+        'Proxy-Authorization': 'Basic [REDACTED]',
         nested: { PASSWORD: '[REDACTED]' },
       },
     });

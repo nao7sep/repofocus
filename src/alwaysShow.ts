@@ -55,8 +55,7 @@ export interface AlwaysShowConfiguration {
 
 export interface UncompilablePattern {
   readonly pattern: string;
-  readonly message: string;
-  readonly diagnostic?: unknown;
+  readonly error: unknown;
 }
 
 export function compileAlwaysShowConfiguration(patterns: readonly string[]): AlwaysShowConfiguration {
@@ -76,11 +75,7 @@ export function compileAlwaysShowConfiguration(patterns: readonly string[]): Alw
     try {
       matchers.push(new Minimatch(normalize(pattern), options));
     } catch (error) {
-      uncompilable.push({
-        pattern,
-        message: error instanceof Error ? error.message : String(error),
-        diagnostic: error instanceof Error ? error : String(error),
-      });
+      uncompilable.push({ pattern, error });
     }
   }
   return {

@@ -30,7 +30,6 @@ function nativeWorld(
   names: readonly string[],
   commandOrder = names,
   selectedAtStart = commandOrder[0],
-  selectionDelayMilliseconds = 0,
 ) {
   const visible = new Set(names);
   let selectedName: string | undefined = selectedAtStart;
@@ -46,13 +45,8 @@ function nativeWorld(
       if (!target) throw new Error(`Unknown command: ${command}`);
       visible.delete(target);
       if (selectedName === target) {
-        const next = commandOrder.find(name => visible.has(name));
-        if (selectionDelayMilliseconds > 0) {
-          setTimeout(() => { selectedName = next; fireAll(); }, selectionDelayMilliseconds);
-        } else {
-          selectedName = next;
-          fireAll();
-        }
+        selectedName = commandOrder.find(name => visible.has(name));
+        fireAll();
       }
     },
     reveal: async command => {

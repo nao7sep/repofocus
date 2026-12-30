@@ -43,18 +43,14 @@ export function classifyRepository(
   input: RepositoryActionabilityInput,
 ): RepositoryActionability {
   const reasons: ActionabilityReason[] = [];
-  const errors: string[] = [];
 
   if (input.branch.kind === 'named' && input.branch.upstream === 'configured') {
     const aheadError = invalidCount('branch.ahead', input.branch.ahead);
-    if (aheadError) errors.push(aheadError);
+    if (aheadError) reasons.push({ kind: 'error', detail: aheadError });
     const behindError = invalidCount('branch.behind', input.branch.behind);
-    if (behindError) errors.push(behindError);
+    if (behindError) reasons.push({ kind: 'error', detail: behindError });
   } else if (input.branch.kind === 'unknown' && input.branch.detail) {
-    errors.push(input.branch.detail);
-  }
-  for (const detail of errors) {
-    reasons.push({ kind: 'error', detail });
+    reasons.push({ kind: 'error', detail: input.branch.detail });
   }
 
   if (input.mergeChanges > 0) reasons.push({ kind: 'conflicts', count: input.mergeChanges });

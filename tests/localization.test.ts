@@ -138,7 +138,7 @@ describe('10-language localization bundles and manifest NLS parity', () => {
     describeUnsavedFiltering(true, new Error('sample'), capture);
     describeUnsavedFiltering(false, new Error('sample'), capture);
     describeInvalidAlwaysShow(capture);
-    describeUncompilablePatterns([{ pattern: 'a[b', message: 'failed' }], capture);
+    describeUncompilablePatterns([{ pattern: 'a[b', error: 'failed' }], capture);
     describeDiagnosticsCopied(capture);
     compatibilityFailureActions(capture);
 

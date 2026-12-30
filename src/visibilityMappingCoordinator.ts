@@ -355,9 +355,15 @@ export class VisibilityMappingCoordinator {
       if (changedDuringApply && this.shouldFilter()) this.requestApplication();
     } catch (error) {
       this.hasBaseline = false;
-      if (this.disposed) return;
+      if (this.disposed) {
+        this.selectionCaptured = false;
+        this.savedSelection = undefined;
+        return;
+      }
+      if (this.options.reconciler.compatible && signal.aborted) return;
+      this.selectionCaptured = false;
+      this.savedSelection = undefined;
       if (this.options.reconciler.compatible) {
-        if (signal.aborted) return;
         this.options.reconciler.fail(error);
       }
       // A failed toggle or focus probe left native visibility unknown; an
@@ -455,6 +461,9 @@ export class VisibilityMappingCoordinator {
         }
         lastError = undefined;
       } catch (error) {
+        if (error instanceof OtherScmProvidersError || error instanceof VisibilityCompatibilityError) {
+          throw error;
+        }
         lastError = error;
       }
       if (singleAttempt) break;

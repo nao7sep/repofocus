@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
 const repositoryRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const privateRepository = 'com' + 'pany';
+const privateRepositories = ['com' + 'pany', 'per' + 'sonal', 'j-' + 'vila', 'p' + 'ub', 'ta' + 'sks'];
+const privateRepoGroup = `(?:${privateRepositories.join('|')})`;
 const forbiddenPatterns = [
-  new RegExp(`(?:~|\\.\\.|[/\\\\]code)[/\\\\]${privateRepository}\\b`, 'i'),
-  new RegExp(`\\b${privateRepository}[/\\\\](?:assets|blueprints|conventions|plans|research|scripts|tools|workflows|PLAYBOOK\\.md)\\b`, 'i'),
-  new RegExp(`(?:github\\.com[:/]|git@[^:]+:)[^/\\s"']+/${privateRepository}\\b`, 'i'),
+  new RegExp(`(?:~|\\.\\.|[/\\\\]code)[/\\\\]${privateRepoGroup}\\b`, 'i'),
+  new RegExp(`\\b${privateRepoGroup}[/\\\\](?:assets|blueprints|conventions|plans|research|scripts|tools|workflows|secrets|sns|apps|drafts|PLAYBOOK\\.md)\\b`, 'i'),
+  new RegExp(`(?:github\\.com[:/]|git@[^:]+:)[^/\\s"']+/${privateRepoGroup}\\b`, 'i'),
   /\b20\d{6}-\d{6}-utc-[a-z0-9-]+/i,
 ];
 const skippedDirectories = new Set(['.git', '.vscode-test', 'coverage', 'dist', 'dist-tests', 'node_modules']);

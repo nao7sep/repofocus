@@ -23,14 +23,29 @@ function modeEvent(): {
   };
 }
 
-describe('resetNativeRepositoryVisibility', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
+function resetterFixture(executeImpl?: (command: string, observe: (next: string) => void) => Promise<void>) {
+  const changed = modeEvent();
+  let mode = 'multiple';
+  const observe = (next: string): void => { mode = next; changed.fire(); };
+  const onForeignDeparture = vi.fn();
+  const onForeignReset = vi.fn();
+  const executeCommand = vi.fn(async (command: string) => {
+    if (executeImpl) return executeImpl(command, observe);
+    observe(command === selectionModeCommands.single ? 'single' : 'multiple');
   });
+  const resetter = new NativeVisibilityResetter({
+    executeCommand,
+    getSelectionMode: () => mode,
+    onDidChangeSelectionMode: changed.event,
+    onForeignDeparture,
+    onForeignReset,
+  });
+  return { changed, executeCommand, observe, onForeignDeparture, onForeignReset, resetter };
+}
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+describe('resetNativeRepositoryVisibility', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it('never overwrites a single selection mode', async () => {
     const changed = modeEvent();
@@ -61,28 +76,17 @@ describe('resetNativeRepositoryVisibility', () => {
   });
 
   it('coalesces concurrent reset requests into one native transition', async () => {
-    const changed = modeEvent();
-    let mode = 'multiple';
-    const executeCommand = vi.fn(async (command: string) => {
-      mode = command === selectionModeCommands.single ? 'single' : 'multiple';
-      changed.fire();
-    });
-    const resetter = new NativeVisibilityResetter({
-      executeCommand,
-      getSelectionMode: () => mode,
-      onDidChangeSelectionMode: changed.event,
-      onForeignDeparture: () => {},
-      onForeignReset: () => {},
-    });
-
-    const first = resetter.reset();
-    const second = resetter.reset();
+    const f = resetterFixture();
+    const first = f.resetter.reset();
+    const second = f.resetter.reset();
     expect(second).toBe(first);
     await Promise.all([first, second]);
-    expect(executeCommand).toHaveBeenCalledTimes(2);
+    expect(f.executeCommand).toHaveBeenCalledTimes(2);
+    expect(f.onForeignDeparture).not.toHaveBeenCalled();
+    expect(f.onForeignReset).not.toHaveBeenCalled();
 
-    await resetter.reset();
-    expect(executeCommand).toHaveBeenCalledTimes(4);
+    await f.resetter.reset();
+    expect(f.executeCommand).toHaveBeenCalledTimes(4);
   });
 
   it('shares one timeout across both selection-mode transitions', async () => {
@@ -90,19 +94,13 @@ describe('resetNativeRepositoryVisibility', () => {
     let mode = 'multiple';
     const executeCommand = vi.fn(async (command: string) => {
       if (command !== selectionModeCommands.single) return;
-      setTimeout(() => {
-        mode = 'single';
-        changed.fire();
-      }, 40_000);
+      setTimeout(() => { mode = 'single'; changed.fire(); }, 40_000);
     });
-    const reset = resetNativeRepositoryVisibility({
+    const result = expect(resetNativeRepositoryVisibility({
       executeCommand,
       getSelectionMode: () => mode,
       onDidChangeSelectionMode: changed.event,
-    });
-    const result = expect(reset).rejects.toThrow(
-      'did not settle repository selection mode "multiple"',
-    );
+    })).rejects.toThrow('did not settle repository selection mode "multiple"');
 
     await vi.advanceTimersByTimeAsync(60_000);
     await result;
@@ -123,178 +121,125 @@ describe('reset command settlement', () => {
   });
 
   function heldCommands() {
-    const changed = modeEvent();
-    let mode = 'multiple';
     const gates = new Map<string, () => void>();
     const promises: Promise<unknown>[] = [];
-    const execute = vi.fn((command: string) => new Promise<void>(resolve => {
-      gates.set(command, resolve);
-    }));
-    const onForeignDeparture = vi.fn();
-    const onForeignReset = vi.fn();
-    const resetter = new NativeVisibilityResetter({
-      executeCommand: execute,
-      getSelectionMode: () => mode,
-      onDidChangeSelectionMode: changed.event,
-      onForeignDeparture,
-      onForeignReset,
-    });
+    const f = resetterFixture(command => new Promise<void>(resolve => { gates.set(command, resolve); }));
     cleanup.push(async () => {
-      resetter.dispose();
+      f.resetter.dispose();
       for (const resolve of gates.values()) resolve();
       await Promise.allSettled(promises);
     });
     return {
-      changed, execute, onForeignDeparture, onForeignReset, resetter,
+      ...f,
       begin: () => {
-        const reset = resetter.reset();
+        const reset = f.resetter.reset();
         promises.push(reset);
         void reset.catch(() => {});
         return reset;
       },
-      observe: (next: string) => { mode = next; changed.fire(); },
       settle: (command: string) => { gates.get(command)?.(); },
     };
   }
 
   it('waits for raw command settlement when the effective mode arrives first', async () => {
-    const fixture = heldCommands();
-    const reset = fixture.begin();
+    const f = heldCommands();
+    const reset = f.begin();
     await vi.advanceTimersByTimeAsync(0);
-    fixture.observe('single');
+    f.observe('single');
     await vi.advanceTimersByTimeAsync(0);
-    expect(fixture.execute).toHaveBeenCalledTimes(1);
+    expect(f.executeCommand).toHaveBeenCalledTimes(1);
 
-    fixture.settle(selectionModeCommands.single);
+    f.settle(selectionModeCommands.single);
     await vi.advanceTimersByTimeAsync(0);
-    expect(fixture.execute.mock.calls.map(([command]) => command)).toEqual([
+    expect(f.executeCommand.mock.calls.map(([command]) => command)).toEqual([
       selectionModeCommands.single, selectionModeCommands.multiple,
     ]);
     let done = false;
     void reset.then(() => { done = true; });
-    fixture.observe('multiple');
+    f.observe('multiple');
     await vi.advanceTimersByTimeAsync(0);
     expect(done).toBe(false);
-    fixture.settle(selectionModeCommands.multiple);
+    f.settle(selectionModeCommands.multiple);
     await reset;
     expect(done).toBe(true);
-    expect(fixture.onForeignDeparture).not.toHaveBeenCalled();
-    expect(fixture.onForeignReset).not.toHaveBeenCalled();
+    expect(f.onForeignDeparture).not.toHaveBeenCalled();
+    expect(f.onForeignReset).not.toHaveBeenCalled();
   });
 
   it('waits for the effective mode when raw command settlement arrives first', async () => {
-    const fixture = heldCommands();
-    const reset = fixture.begin();
+    const f = heldCommands();
+    const reset = f.begin();
     await vi.advanceTimersByTimeAsync(0);
-    fixture.settle(selectionModeCommands.single);
+    f.settle(selectionModeCommands.single);
     await vi.advanceTimersByTimeAsync(0);
-    expect(fixture.execute).toHaveBeenCalledTimes(1);
-    fixture.observe('single');
+    expect(f.executeCommand).toHaveBeenCalledTimes(1);
+    f.observe('single');
     await vi.advanceTimersByTimeAsync(0);
-    fixture.settle(selectionModeCommands.multiple);
+    f.settle(selectionModeCommands.multiple);
     await vi.advanceTimersByTimeAsync(0);
     let done = false;
     void reset.then(() => { done = true; });
     expect(done).toBe(false);
-    fixture.observe('multiple');
+    f.observe('multiple');
     await reset;
     expect(done).toBe(true);
   });
 
   it('waits for its native command beyond the reset bound, which only observes settings', async () => {
-    const fixture = heldCommands();
-    const reset = fixture.begin();
+    const f = heldCommands();
+    const reset = f.begin();
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(fixture.execute).toHaveBeenCalledTimes(1);
+    expect(f.executeCommand).toHaveBeenCalledTimes(1);
 
-    fixture.observe('single');
-    fixture.settle(selectionModeCommands.single);
+    f.observe('single');
+    f.settle(selectionModeCommands.single);
     await vi.advanceTimersByTimeAsync(0);
-    fixture.observe('multiple');
-    fixture.settle(selectionModeCommands.multiple);
+    f.observe('multiple');
+    f.settle(selectionModeCommands.multiple);
     await reset;
-    expect(fixture.execute).toHaveBeenCalledTimes(2);
-    expect(fixture.onForeignDeparture).not.toHaveBeenCalled();
-    expect(fixture.onForeignReset).not.toHaveBeenCalled();
+    expect(f.executeCommand).toHaveBeenCalledTimes(2);
+    expect(f.onForeignDeparture).not.toHaveBeenCalled();
+    expect(f.onForeignReset).not.toHaveBeenCalled();
   });
 
   it('disposal ends a pending mode wait and prevents a follow-up command', async () => {
-    const fixture = heldCommands();
-    const reset = fixture.begin();
+    const f = heldCommands();
+    const reset = f.begin();
     await vi.advanceTimersByTimeAsync(0);
-    fixture.settle(selectionModeCommands.single);
+    f.settle(selectionModeCommands.single);
     await vi.advanceTimersByTimeAsync(0);
-    fixture.resetter.dispose();
+    f.resetter.dispose();
     await expect(reset).rejects.toThrow('disposed');
     expect(vi.getTimerCount()).toBe(0);
-    fixture.observe('single');
+    f.observe('single');
     await vi.advanceTimersByTimeAsync(0);
-    expect(fixture.execute).toHaveBeenCalledTimes(1);
-    expect(fixture.changed.listenerCount()).toBe(0);
-    await expect(fixture.resetter.reset()).rejects.toThrow('disposed');
+    expect(f.executeCommand).toHaveBeenCalledTimes(1);
+    expect(f.changed.listenerCount()).toBe(0);
+    await expect(f.resetter.reset()).rejects.toThrow('disposed');
   });
 });
 
 describe('NativeVisibilityResetter selection-mode observation', () => {
-  function observedResetter() {
-    const changed = modeEvent();
-    let mode = 'multiple';
-    const onForeignDeparture = vi.fn();
-    const onForeignReset = vi.fn();
-    const resetter = new NativeVisibilityResetter({
-      executeCommand: async command => {
-        mode = command === selectionModeCommands.single ? 'single' : 'multiple';
-        changed.fire();
-      },
-      getSelectionMode: () => mode,
-      onDidChangeSelectionMode: changed.event,
-      onForeignDeparture,
-      onForeignReset,
-    });
-    const setForeignMode = (next: string): void => {
-      mode = next;
-      changed.fire();
-    };
-    return { changed, onForeignDeparture, onForeignReset, resetter, setForeignMode };
-  }
-
   it("reports another window's brief single selection as a departure and an all-visible return", () => {
-    const fixture = observedResetter();
+    const f = resetterFixture();
+    f.observe('single');
+    expect(f.onForeignDeparture).toHaveBeenCalledOnce();
+    expect(f.onForeignReset).not.toHaveBeenCalled();
 
-    fixture.setForeignMode('single');
-    expect(fixture.onForeignDeparture).toHaveBeenCalledOnce();
-    expect(fixture.onForeignReset).not.toHaveBeenCalled();
-
-    fixture.setForeignMode('multiple');
-    expect(fixture.onForeignDeparture).toHaveBeenCalledOnce();
-    expect(fixture.onForeignReset).toHaveBeenCalledOnce();
+    f.observe('multiple');
+    expect(f.onForeignDeparture).toHaveBeenCalledOnce();
+    expect(f.onForeignReset).toHaveBeenCalledOnce();
   });
 
-  it('does not report its own reset as a foreign transition', async () => {
-    const fixture = observedResetter();
+  it('ignores unchanged selection-mode events and stops observing once disposed', () => {
+    const f = resetterFixture();
+    f.observe('multiple');
+    f.observe('single');
+    f.observe('single');
+    expect(f.onForeignDeparture).toHaveBeenCalledOnce();
+    expect(f.onForeignReset).not.toHaveBeenCalled();
 
-    await fixture.resetter.reset();
-
-    expect(fixture.onForeignDeparture).not.toHaveBeenCalled();
-    expect(fixture.onForeignReset).not.toHaveBeenCalled();
-  });
-
-  it('ignores configuration events that leave the selection mode unchanged', () => {
-    const fixture = observedResetter();
-
-    fixture.setForeignMode('multiple');
-    fixture.setForeignMode('single');
-    fixture.setForeignMode('single');
-
-    expect(fixture.onForeignDeparture).toHaveBeenCalledOnce();
-    expect(fixture.onForeignReset).not.toHaveBeenCalled();
-  });
-
-  it('stops observing once disposed', () => {
-    const fixture = observedResetter();
-
-    fixture.resetter.dispose();
-
-    expect(fixture.changed.listenerCount()).toBe(0);
+    f.resetter.dispose();
+    expect(f.changed.listenerCount()).toBe(0);
   });
 });

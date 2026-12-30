@@ -19,26 +19,31 @@ function hostileError(): Error {
 
 describe('describeFailure', () => {
   it.each([
-    '{"cookie":"session=planted-secret"}',
-    '{"Set-Cookie":"session=planted-secret; Secure"}',
-    "{'Cookie':'session=planted-secret'}",
-    '{"Authorization":"Custom planted-secret"}',
-    '{"Proxy-Authorization":"Custom planted-secret"}',
-    'https://planted-secret@example.invalid/repository',
-    '{"password":"prefix\\\"planted-secret"}',
-    'https://example.invalid/?sig=planted-secret&mode=read',
-    'https://example.invalid/?mode=read&SIG=planted-secret',
-    'https://example.invalid/?X-Amz-Signature=planted-secret',
-    'https://example.invalid/?X-Goog-Signature=planted-secret',
-    'https://example.invalid/?authorization=planted-secret&mode=read',
-    'proxy-authorization=planted-secret&mode=read',
-    'cookie=planted-secret',
-  ])('masks credentials in notifications and logs: %s', detail => {
+    ['{"cookie":"session=planted-secret"}', '{"cookie":"[REDACTED]"}'],
+    ['{"Set-Cookie":"session=planted-secret; Secure"}', '{"Set-Cookie":"[REDACTED]"}'],
+    ["{'Cookie':'session=planted-secret'}", "{'Cookie':'[REDACTED]'}"],
+    ['{"Authorization":"Bearer planted-secret"}', '{"Authorization":"Bearer [REDACTED]"}'],
+    ['{"Authorization":"Custom planted-secret"}', '{"Authorization":"[REDACTED]"}'],
+    ['{"Proxy-Authorization":"Custom planted-secret"}', '{"Proxy-Authorization":"[REDACTED]"}'],
+    ['Authorization: Basic planted-secret', 'Authorization: Basic [REDACTED]'],
+    ['https://planted-secret@example.invalid/repository', 'https://[REDACTED]@example.invalid/repository'],
+    ['https://user:p@planted-secret@example.invalid/repository', 'https://[REDACTED]@example.invalid/repository'],
+    ['ssh://user:p@planted-secret@example.invalid/repository.git', 'ssh://[REDACTED]@example.invalid/repository.git'],
+    ['git://user:p@planted-secret@example.invalid/repository.git', 'git://[REDACTED]@example.invalid/repository.git'],
+    ['{"password":"prefix\\\"planted-secret"}', '{"password":"[REDACTED]"}'],
+    ['https://example.invalid/?sig=planted-secret&mode=read', 'https://example.invalid/?sig=[REDACTED]&mode=read'],
+    ['https://example.invalid/?mode=read&SIG=planted-secret', 'https://example.invalid/?mode=read&SIG=[REDACTED]'],
+    ['https://example.invalid/?X-Amz-Signature=planted-secret', 'https://example.invalid/?X-Amz-Signature=[REDACTED]'],
+    ['https://example.invalid/?X-Goog-Signature=planted-secret', 'https://example.invalid/?X-Goog-Signature=[REDACTED]'],
+    ['https://example.invalid/?authorization=planted-secret&mode=read', 'https://example.invalid/?authorization=[REDACTED]&mode=read'],
+    ['authorization=Bearer planted-secret&mode=read', 'authorization=Bearer [REDACTED]&mode=read'],
+    ['proxy-authorization=planted-secret&mode=read', 'proxy-authorization=[REDACTED]&mode=read'],
+    ['cookie=planted-secret', 'cookie=[REDACTED]'],
+    ['cookie=session=planted-secret; other=planted-secret', 'cookie=[REDACTED]'],
+  ])('masks credentials in notifications and logs: %s', (detail, expected) => {
     const failure = new TypeError(`${sentinel} ${detail}`, { cause: new Error(detail) });
     const message = describeFailure('copy-diagnostics', failure);
-    expect(message).toMatch(/^Couldn't copy the diagnostics to the clipboard\.\n\n"SENTINEL-7f3a /);
-    expect(message.endsWith('"')).toBe(true);
-    expect(message).toContain('[REDACTED]');
+    expect(message).toBe(`Couldn't copy the diagnostics to the clipboard.\n\n"${sentinel} ${expected}"`);
     expect(message).not.toContain('planted-secret');
 
     const lines: string[] = [];
@@ -79,8 +84,8 @@ describe('describeFailure', () => {
 describe('describeUncompilablePatterns', () => {
   it('names every pattern and masks credentials in both pattern and detail', () => {
     const notice = describeUncompilablePatterns([
-      { pattern: 'https://planted-secret@example.invalid/repo', message: 'token=planted-secret' },
-      { pattern: 'a[b', message: 'failed' },
+      { pattern: 'https://planted-secret@example.invalid/repo', error: 'token=planted-secret' },
+      { pattern: 'a[b', error: 'failed' },
     ]);
     expect(notice).toContain('"https://[REDACTED]@example.invalid/repo"');
     expect(notice).toContain('"token=[REDACTED]"');

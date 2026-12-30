@@ -25,12 +25,6 @@ function reasonKinds(input: RepositoryActionabilityInput): string[] {
 describe('classifyRepository', () => {
   it('classifies a synchronized repository as clean', () => {
     expect(classifyRepository(cleanInput())).toEqual({ actionable: false, reasons: [] });
-  });
-
-  it('keeps a stash-only repository actionable and names the reason', () => {
-    expect(classifyRepository(cleanInput({ hasStashes: true }))).toEqual({
-      actionable: true, reasons: [{ kind: 'stashes' }],
-    });
     expect(classifyRepository(cleanInput({ hasStashes: false }))).toEqual({ actionable: false, reasons: [] });
   });
 

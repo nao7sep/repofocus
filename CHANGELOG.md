@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - UI localization (`package.nls.*.json` and `l10n/bundle.l10n.*.json`) for the extension description, commands, the `repofocus.alwaysShow` setting description, and runtime notifications across 10 languages: English, German, Spanish, French, Italian, Portuguese, Russian, Japanese, Korean, and Simplified Chinese.
-- Japanese documentation in [README.ja.md](README.ja.md), linked from [README.md](README.md).
+- Japanese documentation in `README.ja.md`, linked from [README.md](README.md).
 
 ## [1.0.0] - 2026-12-14
 

@@ -30,6 +30,7 @@ const host = vi.hoisted(() => ({
   commands: [] as string[],
   mode: 'multiple',
   alwaysShow: undefined as unknown,
+  configError: undefined as Error | undefined,
   listeners: new Set<(event: { affectsConfiguration(key: string): boolean }) => unknown>(),
   handlers: new Map<string, () => Promise<void>>(),
   warnings: [] as string[],
@@ -85,6 +86,7 @@ vi.mock('vscode', () => ({
     getConfiguration: (section: string) => ({
       get: (_key: string, fallback: unknown) => {
         if (section === 'scm') return host.mode;
+        if (section === 'repofocus' && host.configError) throw host.configError;
         return section === 'repofocus' && host.alwaysShow !== undefined ? host.alwaysShow : fallback;
       },
     }),
@@ -136,6 +138,7 @@ afterEach(() => {
     host.l10nBundle = {};
     host.saveStoredValue = async () => {};
     host.alwaysShow = undefined;
+    host.configError = undefined;
     host.mode = 'multiple';
     host.contextWrites = [];
     runtime = undefined;
@@ -480,6 +483,42 @@ it('warns once when another SCM provider is present and resumes on Refresh after
   expect(repositories.every(repository => runtime!.isHiddenByRepoFocus(repository))).toBe(true);
 });
 
+it('shows non-intrusive info when Toggle Off cannot restore hidden repos due to another SCM provider', async () => {
+  vi.useFakeTimers();
+  const { repositories, visible, changeListeners } = await activateFixture();
+  await settleInitial();
+  expect(visible.size).toBe(0);
+
+  host.commands = [...host.commands, `${visibilityCommandPrefix}scm99`];
+  changeListeners[0].forEach(listener => listener());
+  await runtime!.waitForSettled();
+  // Trigger stand-down via Refresh (leaving previously hidden repos hidden).
+  await host.handlers.get('repofocus.refresh')!();
+  expect(JSON.parse(runtime!.getDiagnostics()).nativeMappingState).toBe('other-scm-providers');
+  expect(repositories.every(repository => runtime!.isHiddenByRepoFocus(repository))).toBe(true);
+
+  host.infos = [];
+  await host.handlers.get('repofocus.toggle')!();
+  expect(runtime!.isFilteringEnabled()).toBe(false);
+  expect(host.infos).toEqual([describeOtherScmProvidersWarning()]);
+});
+
+it('does not leave refreshPreparing stuck true if reading alwaysShow throws during Refresh', async () => {
+  vi.useFakeTimers();
+  const { visible, changeListeners } = await activateFixture();
+  await settleInitial();
+  expect(visible.size).toBe(0);
+
+  host.configError = new Error('config read failed');
+  await expect(host.handlers.get('repofocus.refresh')!()).rejects.toThrow('config read failed');
+  host.configError = undefined;
+
+  host.stashPaths.add('/alpha');
+  changeListeners[0].forEach(listener => listener());
+  await runtime!.waitForSettled();
+  expect(visible).toEqual(new Set(['alpha']));
+});
+
 describe('compatibility notice actions and localization', () => {
   it.each([false, true, 'reject'])('reports only unsuccessful documentation opening (%s)', async result => {
     vi.useFakeTimers();
@@ -522,7 +561,7 @@ describe('compatibility notice actions and localization', () => {
     expect(host.errors[0]).toContain('表示状態の更新を完了できませんでした');
     expect(host.errorActions[0]).toEqual(['診断情報をコピー', 'ドキュメントを開く', '出力を表示']);
     expect(JSON.parse(host.clipboardText)).toMatchObject({ nativeMappingState: 'incompatible' });
-    expect(host.infos).toEqual(['RepoFocus の診断情報をクリップボードにコピーしました。']);
+    expect(host.infos).toEqual(['RepoFocusの診断情報をクリップボードにコピーしました。']);
   });
 });
 
@@ -554,7 +593,7 @@ describe('alwaysShow configuration and workspace folders', () => {
     await changeAlwaysShow([tooLong, 'beta']);
     expect(host.warnings).toEqual([
       describeInvalidAlwaysShow(),
-      describeUncompilablePatterns([{ pattern: tooLong, message: 'pattern is too long' }]),
+      describeUncompilablePatterns([{ pattern: tooLong, error: 'pattern is too long' }]),
     ]);
     expect(runtime!.getActionability(repositories[0])?.actionable).toBe(false);
     expect(runtime!.getActionability(repositories[1])?.actionable).toBe(true);

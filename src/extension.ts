@@ -351,7 +351,13 @@ async function start(
           }
         }
         await visibility.waitForIdle();
-        if (!filteringPreference.current || !reconciler.compatible) return;
+        if (!reconciler.compatible) return;
+        if (!filteringPreference.current) {
+          if (visibility.mappingState === 'other-scm-providers' && reconciler.hiddenRepositoryCount > 0) {
+            void vscode.window.showInformationMessage(describeOtherScmProvidersWarning(translate));
+          }
+          return;
+        }
         const explanation = describeMappingState(visibility.mappingState, translate);
         if (explanation) void vscode.window.showInformationMessage(explanation);
       } catch (error) {
@@ -361,8 +367,8 @@ async function start(
     }),
     vscode.commands.registerCommand('repofocus.refresh', async () => {
       logger.info('refresh.requested', 'Manual visibility refresh requested.');
-      visibility.prepareRefresh();
       alwaysShow = loadAlwaysShowConfiguration(logger, translate);
+      visibility.prepareRefresh();
       try {
         await evaluateAll();
       } finally {
@@ -418,7 +424,7 @@ function loadAlwaysShowConfiguration(logger: Logger, translate: Translate) {
   const compiled = compileAlwaysShowConfiguration(parsed.patterns);
   if (compiled.uncompilable.length > 0) {
     logger.warn('always_show.compile_ignored', 'Some alwaysShow patterns could not be compiled; they are ignored.', {
-      patterns: compiled.uncompilable.map(({ pattern, message, diagnostic }) => ({ pattern, error: diagnostic ?? message })),
+      patterns: compiled.uncompilable,
     });
     void vscode.window.showWarningMessage(describeUncompilablePatterns(compiled.uncompilable, translate));
   }
