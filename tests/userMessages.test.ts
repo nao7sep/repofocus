@@ -32,6 +32,10 @@ describe('describeFailure', () => {
     ['ssh://user:p@planted-secret@example.invalid/repository.git', 'ssh://[REDACTED]@example.invalid/repository.git'],
     ['git://user:p@planted-secret@example.invalid/repository.git', 'git://[REDACTED]@example.invalid/repository.git'],
     ['{"password":"prefix\\\"planted-secret"}', '{"password":"[REDACTED]"}'],
+    ['{"password":"Basic prefix\\\"planted-secret"}', '{"password":"[REDACTED]"}'],
+    ['Invalid Bearer token: planted-secret', 'Invalid Bearer [REDACTED] [REDACTED]'],
+    ['{"url":"https://example.invalid","password":"p@planted-secret"}', '{"url":"https://example.invalid","password":"[REDACTED]"}'],
+    ['https://example.invalid?token=left@right', 'https://example.invalid?token=[REDACTED]'],
     ['token: Bearer planted-secret', 'token: [REDACTED]'],
     ['https://example.invalid/?sig=planted-secret&mode=read', 'https://example.invalid/?sig=[REDACTED]&mode=read'],
     ['https://example.invalid/?mode=read&SIG=planted-secret', 'https://example.invalid/?mode=read&SIG=[REDACTED]'],
@@ -42,6 +46,7 @@ describe('describeFailure', () => {
     ['proxy-authorization=planted-secret&mode=read', 'proxy-authorization=[REDACTED]&mode=read'],
     ['Cookie: sid=left&right', 'Cookie: [REDACTED]'],
     ['Cookie: theme="dark"; session=secret', 'Cookie: [REDACTED]'],
+    ['Cookie: "theme=dark"; session=planted-secret', 'Cookie: [REDACTED]'],
     ['cookie=planted-secret', 'cookie=[REDACTED]'],
     ['cookie=session=planted-secret; other=planted-secret', 'cookie=[REDACTED]'],
   ])('masks credentials in notifications and logs: %s', (detail, expected) => {
