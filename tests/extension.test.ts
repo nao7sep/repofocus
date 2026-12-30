@@ -493,12 +493,16 @@ it('shows non-intrusive info when Toggle Off cannot restore hidden repos due to 
   changeListeners[0].forEach(listener => listener());
   await runtime!.waitForSettled();
   // Trigger stand-down via Refresh (leaving previously hidden repos hidden).
-  await host.handlers.get('repofocus.refresh')!();
+  const refresh = host.handlers.get('repofocus.refresh')!();
+  await vi.advanceTimersByTimeAsync(5_000);
+  await refresh;
   expect(JSON.parse(runtime!.getDiagnostics()).nativeMappingState).toBe('other-scm-providers');
   expect(repositories.every(repository => runtime!.isHiddenByRepoFocus(repository))).toBe(true);
 
   host.infos = [];
-  await host.handlers.get('repofocus.toggle')!();
+  const toggle = host.handlers.get('repofocus.toggle')!();
+  await vi.advanceTimersByTimeAsync(5_000);
+  await toggle;
   expect(runtime!.isFilteringEnabled()).toBe(false);
   expect(host.infos).toEqual([describeOtherScmProvidersWarning()]);
 });

@@ -1,4 +1,4 @@
-import { maskCredentials, credentialField } from './maskCredentials';
+import { maskCredentials, credentialField, redactValue } from './maskCredentials';
 
 type LogLevel = 'error' | 'info' | 'warn';
 
@@ -28,10 +28,7 @@ function serializeError(error: unknown, seen = new Set<unknown>()): unknown {
 
 function maskLogValue(key: string, value: unknown): unknown {
   if (credentialField.test(key)) {
-    const scheme = typeof value === 'string' && /^(?:authorization|proxy-authorization)$/i.test(key)
-      ? /^(Bearer|Basic)\s+/i.exec(value)
-      : null;
-    return scheme ? `${scheme[1]} [REDACTED]` : '[REDACTED]';
+    return redactValue(typeof value === 'string' ? value : '', /^(?:authorization|proxy-authorization)$/i.test(key));
   }
   if (value instanceof Error) return serializeError(value);
   return typeof value === 'string' ? maskCredentials(value) : value;

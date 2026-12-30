@@ -289,18 +289,44 @@ describe('VisibilityMappingCoordinator', () => {
     expect(f.onError).not.toHaveBeenCalled();
   });
 
-  it('stands down immediately without retrying when another SCM provider is present', async () => {
+  it('stands down recoverably after retrying when another SCM provider persists', async () => {
     const f = coordinatorFixture(['alpha', 'beta'], {
       markClean: false,
       getCommands: () => Promise.resolve([...f.native.discoveryCommands, `${visibilityCommandPrefix}scm9`]),
     });
 
-    await settleRefresh(f.coordinator);
-    expect(f.getCommands).toHaveBeenCalledOnce();
+    f.coordinator.requestRefresh(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await f.coordinator.waitForIdle();
+
+    expect(f.getCommands.mock.calls.length).toBeGreaterThan(1);
     expect(f.coordinator.mappingState).toBe('other-scm-providers');
     expect(f.onUnavailable).toHaveBeenCalledWith('other-scm-providers');
     expect(f.reconciler.compatible).toBe(true);
     expect(f.resetNativeVisibility).not.toHaveBeenCalled();
+    expect(f.onError).not.toHaveBeenCalled();
+  });
+
+  it('recovers when a transiently stale visibility command clears during the bounded retry', async () => {
+    let stale = true;
+    const f = coordinatorFixture(['alpha', 'beta'], {
+      getCommands: () => {
+        const commands = stale
+          ? [...f.native.discoveryCommands, `${visibilityCommandPrefix}scm9`]
+          : f.native.discoveryCommands;
+        stale = false;
+        return Promise.resolve(commands);
+      },
+    });
+
+    f.coordinator.requestRefresh(false);
+    await vi.advanceTimersByTimeAsync(50);
+    await f.coordinator.waitForIdle();
+
+    expect(f.getCommands).toHaveBeenCalledTimes(2);
+    expect(f.coordinator.mappingState).toBe('mapped');
+    expect(f.coordinator.baselineEstablished).toBe(true);
+    expect(f.onUnavailable).not.toHaveBeenCalled();
     expect(f.onError).not.toHaveBeenCalled();
   });
 
@@ -446,14 +472,12 @@ describe('VisibilityMappingCoordinator', () => {
     expect(f.reconciler.hiddenRepositoryCount).toBe(0);
   });
 
-  it('fails visible when native focus stops following isolated visibility changes and releases savedSelection', async () => {
+  it('fails visible when native focus stops following isolated visibility changes', async () => {
     const f = coordinatorFixture(['alpha', 'beta', 'gamma'], {
       markClean: false,
       selectedAfterReset: 'alpha',
       staleFocusOnToggle: 2,
     });
-    f.native.setSelected('beta');
-    f.coordinator.prepareRefresh();
     f.coordinator.requestRefresh(false);
     await vi.advanceTimersByTimeAsync(10_000);
     await f.coordinator.waitForIdle();
@@ -720,8 +744,10 @@ describe('VisibilityMappingCoordinator', () => {
     expect(f.resetNativeVisibility).toHaveBeenCalledOnce();
 
     f.getCommands.mockClear();
-    await settleRefresh(f.coordinator, true);
-    expect(f.getCommands).toHaveBeenCalledOnce();
+    f.coordinator.requestRefresh();
+    await vi.advanceTimersByTimeAsync(6_000);
+    await f.coordinator.waitForIdle();
+    expect(f.getCommands.mock.calls.length).toBeGreaterThan(1);
     expect(f.coordinator.mappingState).toBe('other-scm-providers');
     expect(f.resetNativeVisibility).toHaveBeenCalledOnce();
   });

@@ -28,9 +28,11 @@ describe('describeFailure', () => {
     ['Authorization: Basic planted-secret', 'Authorization: Basic [REDACTED]'],
     ['https://planted-secret@example.invalid/repository', 'https://[REDACTED]@example.invalid/repository'],
     ['https://user:p@planted-secret@example.invalid/repository', 'https://[REDACTED]@example.invalid/repository'],
+    ["https://user:let'mein@example.invalid/repo", 'https://[REDACTED]@example.invalid/repo'],
     ['ssh://user:p@planted-secret@example.invalid/repository.git', 'ssh://[REDACTED]@example.invalid/repository.git'],
     ['git://user:p@planted-secret@example.invalid/repository.git', 'git://[REDACTED]@example.invalid/repository.git'],
     ['{"password":"prefix\\\"planted-secret"}', '{"password":"[REDACTED]"}'],
+    ['token: Bearer planted-secret', 'token: [REDACTED]'],
     ['https://example.invalid/?sig=planted-secret&mode=read', 'https://example.invalid/?sig=[REDACTED]&mode=read'],
     ['https://example.invalid/?mode=read&SIG=planted-secret', 'https://example.invalid/?mode=read&SIG=[REDACTED]'],
     ['https://example.invalid/?X-Amz-Signature=planted-secret', 'https://example.invalid/?X-Amz-Signature=[REDACTED]'],
@@ -38,6 +40,8 @@ describe('describeFailure', () => {
     ['https://example.invalid/?authorization=planted-secret&mode=read', 'https://example.invalid/?authorization=[REDACTED]&mode=read'],
     ['authorization=Bearer planted-secret&mode=read', 'authorization=Bearer [REDACTED]&mode=read'],
     ['proxy-authorization=planted-secret&mode=read', 'proxy-authorization=[REDACTED]&mode=read'],
+    ['Cookie: sid=left&right', 'Cookie: [REDACTED]'],
+    ['Cookie: theme="dark"; session=secret', 'Cookie: [REDACTED]'],
     ['cookie=planted-secret', 'cookie=[REDACTED]'],
     ['cookie=session=planted-secret; other=planted-secret', 'cookie=[REDACTED]'],
   ])('masks credentials in notifications and logs: %s', (detail, expected) => {
@@ -56,7 +60,7 @@ describe('describeFailure', () => {
       stack: expect.stringContaining('[REDACTED]'),
       cause: { name: 'Error', message: expect.stringContaining('[REDACTED]') },
     });
-    expect(failure.message).toContain('planted-secret');
+    expect(failure.message).toBe(`${sentinel} ${detail}`);
   });
 
   it.each<FailedOperation>([

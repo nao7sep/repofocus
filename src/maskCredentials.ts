@@ -3,7 +3,7 @@ export const credentialField = /^(?:authorization|proxy-authorization|cookie|set
 
 const authScheme = /^(Bearer|Basic)\s+/i;
 
-function redactValue(raw: string, preserveScheme = false): string {
+export function redactValue(raw: string, preserveScheme = false): string {
   const quote = raw.length >= 2 && (raw[0] === '"' || raw[0] === "'") && raw.endsWith(raw[0])
     ? raw[0]
     : '';
@@ -14,10 +14,11 @@ function redactValue(raw: string, preserveScheme = false): string {
 
 export function maskCredentials(text: string): string {
   return text
-    .replace(/(https?|ssh|git):\/\/[^\s/?#"']+@/gi, '$1://[REDACTED]@')
-    .replace(/(\b(?:password|passwd|secret|token|access[_-]?token|refresh[_-]?token|api[_-]?key|x-api-key|sig|signature|x-amz-signature|x-goog-signature)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s&,;"']+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value)}`)
-    .replace(/(\b(?:cookie|set-cookie)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n&"']+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value)}`)
+    .replace(/\b(Bearer|Basic)\s+[^\s"',;&]+/gi, '$1 [REDACTED]')
+    .replace(/(https?|ssh|git):\/\/[^\s/]+@/gi, '$1://[REDACTED]@')
+    .replace(/(\b(?:password|passwd|secret|token|access[_-]?token|refresh[_-]?token|api[_-]?key|x-api-key|sig|signature|x-amz-signature|x-goog-signature)["']?\s*[:=]\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:(?:Bearer|Basic)[ \t]+)?[^\s&,;"']+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value)}`)
+    .replace(/(\b(?:cookie|set-cookie)["']?\s*=\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n&"']+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value)}`)
+    .replace(/(\b(?:cookie|set-cookie)["']?\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n]+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value)}`)
     .replace(/(\b(?:authorization|proxy-authorization)["']?\s*=\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:(?:Bearer|Basic)\s+)?[^\s&,;"']+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value, true)}`)
-    .replace(/(\b(?:authorization|proxy-authorization)["']?\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n]+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value, true)}`)
-    .replace(/\b(Bearer|Basic)\s+(?!\[REDACTED\])[^\s"',;]+/gi, '$1 [REDACTED]');
+    .replace(/(\b(?:authorization|proxy-authorization)["']?\s*:\s*)("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n]+)/gi, (_match, prefix: string, value: string) => `${prefix}${redactValue(value, true)}`);
 }
