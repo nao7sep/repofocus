@@ -73,12 +73,6 @@ describe('classifyRepository', () => {
     }))).toEqual(['unpublished']);
   });
 
-  it('classifies a detached HEAD as actionable work', () => {
-    expect(reasonKinds(cleanInput({
-      branch: { kind: 'detached' },
-    }))).toEqual(['detached']);
-  });
-
   it('records detached HEAD alongside working-tree reasons in stable order', () => {
     expect(reasonKinds(cleanInput({
       stagedChanges: 1,

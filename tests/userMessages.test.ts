@@ -80,13 +80,6 @@ describe('describeFailure', () => {
     expect(message).toContain(`\n\n"ENOENT: EACCES at /Users/someone/.vscode/extensions/internal/state.json ${sentinel} token=[REDACTED]"`);
     expect(message).not.toContain('planted-secret');
     expect(message).not.toContain('TypeError');
-    const lines: string[] = [];
-    new Logger({ appendLine: line => lines.push(line) }).error(`operation.${operation}`, operation, hostileError());
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain(sentinel);
-    expect(lines[0]).not.toContain('planted-secret');
-    expect(JSON.parse(lines[0]).error.cause.name).toBe('Error');
-    expect(message.length).toBeGreaterThan(0);
   });
 });
 

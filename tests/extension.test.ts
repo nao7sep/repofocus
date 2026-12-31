@@ -163,7 +163,7 @@ async function activateFixture({
     rootUri: { fsPath: `/${name}`, toString: () => `file:///${name}` },
     state: {
       HEAD: { name: 'main', commit: 'abc', upstream: { remote: 'origin', name: 'main' }, ahead: 0, behind: 0 },
-      remotes: [{ name: 'origin' }], rebaseCommit: undefined,
+      rebaseCommit: undefined,
       mergeChanges: [], indexChanges: [], workingTreeChanges: [], untrackedChanges: [],
       onDidChange: (listener: () => void) => {
         changeListeners[index].add(listener);

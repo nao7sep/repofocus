@@ -40,13 +40,8 @@ export interface GitBranch {
   readonly behind?: number;
 }
 
-export interface GitRemote {
-  readonly name: string;
-}
-
 export interface GitRepositoryState {
   readonly HEAD: GitBranch | undefined;
-  readonly remotes: readonly GitRemote[];
   readonly rebaseCommit: object | undefined;
   readonly mergeChanges: readonly GitChange[];
   readonly indexChanges: readonly GitChange[];

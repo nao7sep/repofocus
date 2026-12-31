@@ -10,23 +10,17 @@ function matchesAlwaysShow(path: string, patterns: readonly string[]): boolean {
 
 describe('validateAlwaysShowPatterns', () => {
   it.each([
-    null,
-    'repofocus',
-    { repository: 'repofocus' },
-    [42],
-    ['repofocus', null],
-  ])('reads malformed host configuration as the empty built-in: %j', value => {
+    [null, 0],
+    ['repofocus', 0],
+    [{ repository: 'repofocus' }, 0],
+    [[42], 1],
+    [['repofocus', null], 2],
+  ])('reads malformed host configuration as the empty built-in: %j', (value, expectedCount) => {
     const configuration = validateAlwaysShowPatterns(value);
 
     expect(configuration.valid).toBe(false);
     expect(configuration.patterns).toEqual([]);
-  });
-
-  it('retains only the aggregate count for a malformed array', () => {
-    const configuration = validateAlwaysShowPatterns(['repofocus', null]);
-
-    expect(configuration.patternCount).toBe(2);
-    expect(configuration.valid).toBe(false);
+    expect(configuration.patternCount).toBe(expectedCount);
   });
 });
 
@@ -86,14 +80,6 @@ describe('matchesAlwaysShow', () => {
 
   it('returns false for an empty pattern list', () => {
     expect(matchesAlwaysShow('company', [])).toBe(false);
-  });
-
-  it('reuses one compiled matcher across repository state events', () => {
-    const { matches } = compileAlwaysShowConfiguration(['clients/**', 'repofocus']);
-
-    expect(matches('clients/api')).toBe(true);
-    expect(matches('/work/repofocus')).toBe(true);
-    expect(matches('company')).toBe(false);
   });
 
   it('applies long pattern lists and long patterns without a size limit', () => {

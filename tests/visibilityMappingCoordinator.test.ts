@@ -423,23 +423,10 @@ describe('VisibilityMappingCoordinator', () => {
     expect(f.native.visible.size).toBe(0);
   });
 
-  it('fails compatibility without hiding anything when the native reset fails', async () => {
-    const failure = new Error('native reset failed');
-    const f = coordinatorFixture(['alpha', 'beta'], {
-      markClean: false,
-      resetNativeVisibility: () => Promise.reject(failure),
-    });
-
-    await settleRefresh(f.coordinator);
-    expect(f.reconciler.compatible).toBe(false);
-    expect(f.reconciler.hiddenRepositoryCount).toBe(0);
-    expect(f.execute).not.toHaveBeenCalled();
-    expect(f.onError.mock.calls[0][0]).toBe(failure);
-  });
-
-  it.each([false, true])('retries a partial reset without inverting the old ledger (mapped: %s)', async mapped => {
+  it.each([false, true])('fails compatibility and retries a partial reset without inverting the old ledger (mapped: %s)', async mapped => {
     let filteringRequested = true;
     let failReset = !mapped;
+    const failure = new Error('return to multiple failed');
     const resetToAllVisible = vi.fn(async () => f.native.reset());
     const f = coordinatorFixture(['alpha', 'beta'], {
       filteringRequested: () => filteringRequested,
@@ -448,7 +435,7 @@ describe('VisibilityMappingCoordinator', () => {
         if (!failReset) return f.native.reset();
         f.native.visible.clear();
         f.native.visible.add('alpha');
-        throw new Error('return to multiple failed');
+        throw failure;
       },
     });
     if (mapped) {
@@ -460,6 +447,8 @@ describe('VisibilityMappingCoordinator', () => {
     await settleRefresh(f.coordinator);
     expect(f.coordinator.baselineEstablished).toBe(false);
     expect(f.reconciler.compatible).toBe(false);
+    if (!mapped) expect(f.reconciler.hiddenRepositoryCount).toBe(0);
+    expect(f.onError.mock.calls[0][0]).toBe(failure);
     expect(f.execute).not.toHaveBeenCalled();
     expect(resetToAllVisible).not.toHaveBeenCalled();
 

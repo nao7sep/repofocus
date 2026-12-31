@@ -207,37 +207,24 @@ async function start(
   const waitForEvaluations = async (): Promise<void> => {
     while (evaluationRun) await evaluationRun;
   };
-  const evaluateAll = async (): Promise<void> => {
-    for (const repository of monitor.repositories) evaluateRepository(repository);
-    await waitForEvaluations();
-  };
 
+  const logTopologyChange = (change: 'opened' | 'replaced' | 'closed'): void => {
+    logger.info('repository.topology_changed', 'Git repository topology changed.', {
+      change,
+      repositoryCount: monitor.repositories.length,
+    });
+    visibility.requestRefresh();
+  };
   const monitor = new GitRepositoryMonitor(git, {
     onRepositoryOpened: () => {
-      if (git.state !== 'initialized') return;
-      logger.info('repository.topology_changed', 'Git repository topology changed.', {
-        change: 'opened',
-        repositoryCount: monitor.repositories.length,
-      });
-      visibility.requestRefresh();
+      if (git.state === 'initialized') logTopologyChange('opened');
     },
-    onRepositoryReplaced: () => {
-      logger.info('repository.topology_changed', 'Git repository topology changed.', {
-        change: 'replaced',
-        repositoryCount: monitor.repositories.length,
-      });
-      visibility.requestRefresh();
-    },
+    onRepositoryReplaced: () => logTopologyChange('replaced'),
     onRepositoryChanged: evaluateRepository,
     onRepositoryClosed: repository => {
       pendingEvaluations.delete(repository);
       reconciler.removeRepository(repository);
-      if (git.state !== 'initialized') return;
-      logger.info('repository.topology_changed', 'Git repository topology changed.', {
-        change: 'closed',
-        repositoryCount: monitor.repositories.length,
-      });
-      visibility.requestRefresh();
+      if (git.state === 'initialized') logTopologyChange('closed');
     },
   });
   context.subscriptions.push(monitor);
@@ -370,7 +357,8 @@ async function start(
       alwaysShow = loadAlwaysShowConfiguration(logger, translate);
       visibility.prepareRefresh();
       try {
-        await evaluateAll();
+        for (const repository of monitor.repositories) evaluateRepository(repository);
+        await waitForEvaluations();
       } finally {
         visibility.requestRefresh(false);
       }

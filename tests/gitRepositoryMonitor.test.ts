@@ -28,7 +28,6 @@ function repository(name: string): { repository: GitRepository; changes: TestEve
   const changes = new TestEvent<void>();
   const state: GitRepositoryState = {
     HEAD: undefined,
-    remotes: [],
     rebaseCommit: undefined,
     mergeChanges: [],
     indexChanges: [],
